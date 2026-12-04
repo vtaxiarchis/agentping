@@ -1,0 +1,234 @@
+import AppKit
+import Foundation
+
+// MARK: - Alert kind
+
+enum AlertKind: String {
+    case permission
+    case question
+    case idle
+    case done
+    case info
+
+    var title: String {
+        switch self {
+        case .permission: return "Permission needed"
+        case .question: return "Waiting for your answer"
+        case .idle: return "Waiting for your input"
+        case .done: return "Finished"
+        case .info: return "Needs your attention"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .permission: return "lock.shield.fill"
+        case .question: return "questionmark.bubble.fill"
+        case .idle: return "ellipsis.bubble.fill"
+        case .done: return "checkmark.circle.fill"
+        case .info: return "bell.fill"
+        }
+    }
+
+    /// Tiny glyph shown in the corner of a source badge.
+    var badgeSymbol: String {
+        switch self {
+        case .permission: return "lock.fill"
+        case .question: return "questionmark"
+        case .idle: return "ellipsis"
+        case .done: return "checkmark"
+        case .info: return "i"
+        }
+    }
+
+    var tint: NSColor {
+        switch self {
+        case .permission: return .systemOrange
+        case .question: return .systemBlue
+        case .idle: return .systemPurple
+        case .done: return .systemGreen
+        case .info: return .systemGray
+        }
+    }
+
+    var isActionable: Bool {
+        self == .permission || self == .question
+    }
+
+    static func fromToken(_ token: String) -> AlertKind {
+        switch token.lowercased() {
+        case "permission", "permission_prompt", "permission.asked", "permission.updated",
+             "permissionrequest", "permission_request":
+            return .permission
+        case "question", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input",
+             "session.form", "ask":
+            return .question
+        case "idle", "idle_prompt", "agent_idle", "session.idle", "waiting":
+            return .idle
+        case "done", "agent_completed", "stop", "finished", "complete", "completed":
+            return .done
+        default:
+            return .info
+        }
+    }
+}
+
+// MARK: - Pending alert
+
+struct PendingAlert: Identifiable {
+    let id: UUID
+    var kind: AlertKind
+    var source: String
+    var title: String
+    var message: String
+    var sessionID: String?
+    var cwd: String?
+    var bundleID: String?
+    var termProgram: String?
+    var itermSessionID: String?
+    var tty: String?
+    var receivedAt: Date
+    var silentlyDelivered: Bool
+
+    init(kind: AlertKind,
+         source: String,
+         title: String,
+         message: String,
+         sessionID: String? = nil,
+         cwd: String? = nil,
+         bundleID: String? = nil,
+         termProgram: String? = nil,
+         itermSessionID: String? = nil,
+         tty: String? = nil,
+         receivedAt: Date = Date(),
+         silentlyDelivered: Bool = false) {
+        self.id = UUID()
+        self.kind = kind
+        self.source = source
+        self.title = title
+        self.message = message
+        self.sessionID = sessionID
+        self.cwd = cwd
+        self.bundleID = bundleID
+        self.termProgram = termProgram
+        self.itermSessionID = itermSessionID
+        self.tty = tty
+        self.receivedAt = receivedAt
+        self.silentlyDelivered = silentlyDelivered
+    }
+}
+
+// MARK: - Incoming hook payload
+
+struct HookPayload {
+    var source: String = "Terminal"
+    var kind: AlertKind = .info
+    var title: String = ""
+    var message: String = ""
+    var sessionID: String?
+    var cwd: String?
+    var bundleID: String?
+    var termProgram: String?
+    var itermSessionID: String?
+    var tty: String?
+    var transcriptPath: String?
+
+    /// Parse the body of a hook request. Claude Code, Copilot CLI and the
+    /// bundled OpenCode plugin all speak slightly different dialects, so we
+    /// accept both snake_case notification hooks and our own flat schema.
+    static func parse(headers: [String: String], body: Data, path: String) -> HookPayload {
+        var payload = HookPayload()
+
+        if let raw = headers["x-agentping-source"], !raw.isEmpty {
+            payload.source = displayName(forSourceToken: raw)
+        }
+        if let v = headers["x-agentping-kind"], !v.isEmpty {
+            payload.kind = AlertKind.fromToken(v)
+        }
+        if let v = headers["x-agentping-termprogram"], !v.isEmpty { payload.termProgram = v }
+        if let v = headers["x-agentping-bundleid"], !v.isEmpty { payload.bundleID = v }
+        if let v = headers["x-agentping-itermsession"], !v.isEmpty { payload.itermSessionID = v }
+        if let v = headers["x-agentping-tty"], !v.isEmpty { payload.tty = v }
+
+        if !body.isEmpty,
+           let object = try? JSONSerialization.jsonObject(with: body),
+           let json = object as? [String: Any] {
+
+            if let v = string(json["source"]), !v.isEmpty {
+                payload.source = displayName(forSourceToken: v)
+            }
+            if let title = string(json["title"]), !title.isEmpty {
+                payload.title = title
+            }
+            if let v = string(json["kind"]), !v.isEmpty {
+                payload.kind = AlertKind.fromToken(v)
+            } else if let v = string(json["notification_type"]) ?? string(json["notificationType"]),
+                      !v.isEmpty {
+                // Claude Code / Copilot CLI notification hooks.
+                payload.kind = AlertKind.fromToken(v)
+            } else if let v = string(json["hook_event_name"]) ?? string(json["event"]),
+                      !v.isEmpty, v.lowercased() != "notification" {
+                payload.kind = AlertKind.fromToken(v)
+            }
+
+            // Copilot CLI agentStop (camelCase) has no hook_event_name.
+            if string(json["stop_reason"]) != nil || string(json["stopReason"]) != nil {
+                payload.kind = .done
+            }
+            if let v = string(json["transcript_path"]) ?? string(json["transcriptPath"]), !v.isEmpty {
+                payload.transcriptPath = v
+            }
+
+            if let v = string(json["message"]), !v.isEmpty { payload.message = v }
+
+            payload.sessionID = string(json["session_id"])
+                ?? string(json["sessionId"])
+                ?? string(json["sessionID"])
+                ?? string(json["session"])
+
+            payload.cwd = string(json["cwd"])
+                ?? string(json["directory"])
+                ?? string(json["worktree"])
+
+            if payload.termProgram == nil { payload.termProgram = string(json["termProgram"]) }
+            if payload.bundleID == nil { payload.bundleID = string(json["bundleID"]) }
+            if payload.itermSessionID == nil { payload.itermSessionID = string(json["itermSessionID"]) }
+            if payload.tty == nil { payload.tty = string(json["tty"]) }
+        } else if let text = String(data: body, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            payload.message = text
+        }
+
+        if path == "/test" {
+            payload.source = payload.source == "Terminal" ? "AgentPing" : payload.source
+            if payload.message.isEmpty { payload.message = "Sample alert: an agent needs your attention." }
+            if payload.kind == .info { payload.kind = .permission }
+        }
+
+        if payload.title.isEmpty {
+            payload.title = payload.kind.title
+        }
+        if payload.message.isEmpty {
+            payload.message = payload.title
+        }
+        return payload
+    }
+
+    private static func string(_ value: Any?) -> String? {
+        guard let value else { return nil }
+        if let s = value as? String { return s }
+        if let n = value as? NSNumber { return n.stringValue }
+        return nil
+    }
+
+    private static func displayName(forSourceToken token: String) -> String {
+        switch token.lowercased() {
+        case "claude", "claude code", "claudecode": return "Claude Code"
+        case "copilot", "copilot cli", "github copilot": return "Copilot CLI"
+        case "opencode", "open code": return "OpenCode"
+        case "codex": return "Codex CLI"
+        case "terminal", "cli": return "Terminal"
+        default: return token
+        }
+    }
+}

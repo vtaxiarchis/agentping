@@ -1,0 +1,44 @@
+#!/bin/bash
+# Receives a hook payload on stdin and forwards it to AgentPing.
+# Usage: agentping-hook [claude|copilot|opencode|name]
+set -u
+
+SOURCE="${1:-cli}"
+STATE_DIR="$HOME/.agentping"
+
+PORT="$(tr -dc '0-9' < "$STATE_DIR/port" 2>/dev/null || true)"
+[ -n "$PORT" ] || PORT="${AGENTPING_PORT:-45731}"
+
+TOKEN="$(tr -d '[:space:]' < "$STATE_DIR/token" 2>/dev/null || true)"
+
+TTY_VALUE="$(tty 2>/dev/null || true)"
+case "$TTY_VALUE" in
+    /dev/*) ;;
+    *) TTY_VALUE="" ;;
+esac
+
+if [ -t 0 ]; then
+    curl -sS -m 1 --connect-timeout 0.4 \
+        -X POST "http://127.0.0.1:$PORT/hook" \
+        -H "Content-Type: application/json" \
+        -H "X-AgentPing-Token: $TOKEN" \
+        -H "X-AgentPing-Source: $SOURCE" \
+        -H "X-AgentPing-TermProgram: ${TERM_PROGRAM:-}" \
+        -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
+        -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
+        -H "X-AgentPing-TTY: $TTY_VALUE" \
+        --data-binary "" >/dev/null 2>&1 || true
+else
+    curl -sS -m 1 --connect-timeout 0.4 \
+        -X POST "http://127.0.0.1:$PORT/hook" \
+        -H "Content-Type: application/json" \
+        -H "X-AgentPing-Token: $TOKEN" \
+        -H "X-AgentPing-Source: $SOURCE" \
+        -H "X-AgentPing-TermProgram: ${TERM_PROGRAM:-}" \
+        -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
+        -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
+        -H "X-AgentPing-TTY: $TTY_VALUE" \
+        --data-binary @- >/dev/null 2>&1 || true
+fi
+
+exit 0

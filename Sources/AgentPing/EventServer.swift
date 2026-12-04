@@ -1,0 +1,266 @@
+import Foundation
+import Network
+
+/// A tiny HTTP server bound to 127.0.0.1 that receives hook events from the
+/// CLIs. It intentionally implements only what is needed: POST /notify,
+/// POST /hook, POST /test and GET /status.
+final class EventServer {
+    static let shared = EventServer()
+
+    var onPayload: ((HookPayload, Bool) -> Void)?
+    var onReady: ((UInt16) -> Void)?
+    var onFailure: ((String) -> Void)?
+    var onStatus: (() -> [[String: Any]])?
+    var onClear: (() -> Void)?
+
+    private(set) var port: UInt16 = 0
+
+    private var token = ""
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "com.agentping.http")
+    private var candidates: [UInt16] = []
+    private var starting = false
+
+    private init() {}
+
+    func start() {
+        loadOrCreateToken()
+        queue.async {
+            guard !self.starting else { return }
+            self.starting = true
+            self.candidates = Array(45731...45740)
+            self.tryNext()
+        }
+    }
+
+    /// A shared secret written to ~/.agentping/token (mode 600). The hooks read
+    /// it and send it back so only our own integrations can talk to the server.
+    func loadOrCreateToken() {
+        let url = Log.directory.appendingPathComponent("token")
+        if let existing = try? String(contentsOf: url, encoding: .utf8),
+           existing.trimmingCharacters(in: .whitespacesAndNewlines).count >= 16 {
+            token = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+            return
+        }
+
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<32).map { _ in UInt8.random(in: 0...255, using: &generator) }
+        let newToken = bytes.map { String(format: "%02x", $0) }.joined()
+
+        token = newToken
+        try? FileManager.default.createDirectory(at: Log.directory, withIntermediateDirectories: true)
+        try? newToken.write(to: url, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        Log.write("auth token generated")
+    }
+
+    func stop() {
+        queue.async {
+            self.listener?.cancel()
+            self.listener = nil
+        }
+    }
+
+    private func tryNext() {
+        guard let port = candidates.first else {
+            starting = false
+            DispatchQueue.main.async { self.onFailure?("No free localhost port available") }
+            return
+        }
+        candidates.removeFirst()
+
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            tryNext()
+            return
+        }
+
+        let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: nwPort)
+
+        do {
+            let listener = try NWListener(using: parameters)
+            self.listener = listener
+
+            listener.stateUpdateHandler = { [weak self] state in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    let actual = listener.port?.rawValue ?? port
+                    self.port = actual
+                    Log.write("server listening on 127.0.0.1:\(actual)")
+                    DispatchQueue.main.async { self.onReady?(actual) }
+                case .failed(let error):
+                    Log.write("listener on \(port) failed: \(error)")
+                    listener.cancel()
+                    if self.listener === listener { self.listener = nil }
+                    self.tryNext()
+                case .waiting(let error):
+                    if case let .posix(code) = error, code == .EADDRINUSE {
+                        Log.write("listener on \(port) is in use; trying another port")
+                        listener.cancel()
+                        if self.listener === listener { self.listener = nil }
+                        self.tryNext()
+                    } else {
+                        // Transient (sleep/wake, network change); NWListener retries.
+                        Log.write("listener on \(port) waiting: \(error)")
+                    }
+                default:
+                    break
+                }
+            }
+
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.accept(connection)
+            }
+
+            listener.start(queue: queue)
+        } catch {
+            Log.write("could not create listener on \(port): \(error)")
+            tryNext()
+        }
+    }
+
+    // MARK: - Connections
+
+    private func accept(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        receive(connection, buffer: Data())
+    }
+
+    private func receive(_ connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                connection.cancel()
+                return
+            }
+
+            var accumulated = buffer
+            if let data { accumulated.append(data) }
+
+            if let request = HTTPRequest.parse(accumulated) {
+                self.handle(connection, request: request)
+                return
+            }
+
+            if isComplete || error != nil || accumulated.count > 1_000_000 {
+                self.reply(connection, status: "400 Bad Request", json: #"{"ok":false,"error":"bad request"}"#)
+                return
+            }
+
+            self.receive(connection, buffer: accumulated)
+        }
+    }
+
+    private func handle(_ connection: NWConnection, request: HTTPRequest) {
+        // /health is a public liveness probe; everything else is authenticated.
+        if request.path == "/health" {
+            reply(connection, status: "200 OK", json: #"{"ok":true}"#)
+            return
+        }
+
+        guard isAuthorized(request) else {
+            reply(connection, status: "401 Unauthorized", json: #"{"ok":false,"error":"unauthorized"}"#)
+            return
+        }
+
+        switch (request.method, request.path) {
+        case ("GET", "/status"):
+            var alerts: [[String: Any]] = []
+            DispatchQueue.main.sync {
+                alerts = self.onStatus?() ?? []
+            }
+            let body: [String: Any] = ["ok": true, "port": Int(port), "alerts": alerts]
+            reply(connection, status: "200 OK", object: body)
+
+        case ("POST", "/clear"):
+            DispatchQueue.main.async { self.onClear?() }
+            reply(connection, status: "200 OK", json: #"{"ok":true}"#)
+
+        case ("POST", "/notify"), ("POST", "/hook"), ("POST", "/test"):
+            let payload = HookPayload.parse(headers: request.headers, body: request.body, path: request.path)
+            let isTest = request.path == "/test"
+            Log.write("event \(payload.kind.rawValue) from \(payload.source): \(payload.message)")
+            DispatchQueue.main.async {
+                self.onPayload?(payload, isTest)
+            }
+            reply(connection, status: "200 OK", json: #"{"ok":true}"#)
+
+        default:
+            reply(connection, status: "404 Not Found", json: #"{"ok":false,"error":"not found"}"#)
+        }
+    }
+
+    /// Reject anything with a browser Origin/Referer (blocks cross-site
+    /// requests to localhost) and require the shared token header.
+    private func isAuthorized(_ request: HTTPRequest) -> Bool {
+        if let origin = request.headers["origin"], !origin.isEmpty { return false }
+        if let referer = request.headers["referer"], !referer.isEmpty { return false }
+
+        guard !token.isEmpty else { return true }
+        return request.headers["x-agentping-token"] == token
+    }
+
+    private func reply(_ connection: NWConnection, status: String, json: String) {
+        reply(connection, status: status, body: Data(json.utf8), contentType: "application/json")
+    }
+
+    private func reply(_ connection: NWConnection, status: String, object: Any) {
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [])) ?? Data("{}".utf8)
+        reply(connection, status: status, body: data, contentType: "application/json")
+    }
+
+    private func reply(_ connection: NWConnection, status: String, body: Data, contentType: String) {
+        var header = "HTTP/1.1 \(status)\r\n"
+        header += "Content-Type: \(contentType)\r\n"
+        header += "Content-Length: \(body.count)\r\n"
+        header += "Connection: close\r\n"
+        header += "\r\n"
+
+        var response = Data(header.utf8)
+        response.append(body)
+
+        connection.send(content: response, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+}
+
+// MARK: - Request parsing
+
+struct HTTPRequest {
+    let method: String
+    let path: String
+    let headers: [String: String]
+    let body: Data
+
+    static func parse(_ buffer: Data) -> HTTPRequest? {
+        guard let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let headerData = Data(buffer[buffer.startIndex..<headerRange.lowerBound])
+        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
+
+        var lines = headerText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return nil }
+        lines.removeFirst()
+
+        let parts = requestLine.split(separator: " ", omittingEmptySubsequences: true)
+        guard parts.count >= 2 else { return nil }
+        let method = String(parts[0])
+        let path = String(parts[1].split(separator: "?").first ?? parts[1])
+
+        var headers: [String: String] = [:]
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[line.startIndex..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            headers[name] = value
+        }
+
+        let contentLength = Int(headers["content-length"] ?? "") ?? 0
+        let bodyStart = headerRange.upperBound
+        guard buffer.count - bodyStart >= contentLength else { return nil }
+        let body = Data(buffer[bodyStart..<(bodyStart + contentLength)])
+
+        return HTTPRequest(method: method, path: path, headers: headers, body: body)
+    }
+}

@@ -1,0 +1,397 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
+    private var activationObserver: NSObjectProtocol?
+    private var countDot: NSView?
+    private var setupWindow: NSWindow?
+
+    /// Shift the status icon up (positive) by a few points to fine-tune
+    /// vertical alignment in the menu bar. 0 = perfectly centred.
+    private let statusIconVerticalOffset: CGFloat = 0
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        setupStatusItem()
+
+        AlertCenter.shared.onChange = { [weak self] in
+            self?.refreshUI()
+        }
+        AlertCenter.shared.start()
+
+        EventServer.shared.onPayload = { payload, isTest in
+            AlertCenter.shared.ingest(payload, force: isTest)
+        }
+        EventServer.shared.onStatus = {
+            AlertCenter.shared.statusDictionaries()
+        }
+        EventServer.shared.onClear = {
+            AlertCenter.shared.clearAll()
+        }
+        EventServer.shared.onReady = { [weak self] port in
+            self?.writePortFile(port)
+            self?.refreshUI()
+        }
+        EventServer.shared.onFailure = { message in
+            Log.write("server failure: \(message)")
+        }
+        EventServer.shared.start()
+
+        observeActivations()
+        refreshUI()
+        Log.write("AgentPing launched")
+
+        if CommandLine.arguments.contains("--test") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                AlertCenter.shared.testAlert()
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+        }
+        try? FileManager.default.removeItem(at: Log.directory.appendingPathComponent("port"))
+        EventServer.shared.stop()
+        Log.write("AgentPing terminated")
+    }
+
+    // MARK: - Status item
+
+    private func setupStatusItem() {
+        // Fixed square so switching between the bell and a CLI logo never
+        // changes the item's width (and shifts neighbouring menu bar items).
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.imagePosition = .imageOnly
+
+        let dot = NSView(frame: NSRect(x: 0, y: 0, width: 6, height: 6))
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.systemOrange.cgColor
+        dot.layer?.cornerRadius = 3
+        dot.isHidden = true
+        statusItem.button?.addSubview(dot)
+        countDot = dot
+
+        menu.delegate = self
+        menu.autoenablesItems = false
+        statusItem.menu = menu
+    }
+
+    private func refreshUI() {
+        guard statusItem != nil else { return }
+        let count = AlertCenter.shared.alerts.count
+
+        if let button = statusItem.button {
+            if count == 0 {
+                button.image = adjustStatusImage(idleStatusImage())
+                button.title = ""
+                button.contentTintColor = nil
+                button.toolTip = "AgentPing — nothing pending"
+            } else {
+                // Prefer an alert that actually needs a decision over a
+                // "finished" notification, so a waiting permission stays visible.
+                let latest = AlertCenter.shared.alerts.first(where: { $0.kind.isActionable })
+                    ?? AlertCenter.shared.alerts[0]
+                button.image = adjustStatusImage(statusImage(for: latest))
+                button.title = ""
+                button.contentTintColor = nil
+                button.toolTip = count == 1
+                    ? "AgentPing — \(latest.source): \(latest.title)"
+                    : "AgentPing — \(count) waiting (latest: \(latest.source))"
+            }
+            button.imagePosition = .imageOnly
+            updateCountDot(count: count, in: button)
+        }
+
+        menuNeedsUpdate(menu)
+    }
+
+    private func updateCountDot(count: Int, in button: NSStatusBarButton) {
+        guard let dot = countDot else { return }
+        let show = count > 1
+        dot.isHidden = !show
+        if show {
+            button.layoutSubtreeIfNeeded()
+            let size: CGFloat = 6
+            dot.frame = NSRect(
+                x: button.bounds.width - size,
+                y: button.bounds.height - size,
+                width: size,
+                height: size
+            )
+        }
+    }
+
+    private func statusImage(for alert: PendingAlert) -> NSImage? {
+        if let logo = BrandIcon.menuBarImage(for: alert.source) {
+            return logo
+        }
+        let symbol = NSImage(
+            systemSymbolName: BrandIcon.fallbackSymbol(for: alert.source, kind: alert.kind),
+            accessibilityDescription: nil
+        )
+        symbol?.isTemplate = true
+        symbol?.size = NSSize(width: 18, height: 18)
+        return symbol
+    }
+
+    private func idleStatusImage() -> NSImage? {
+        // terminal.fill at 15 pt renders ~18×14, in line with the logos.
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        let image = NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: "AgentPing")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
+    }
+
+    /// Bakes a vertical offset into the image by padding the bottom, so the
+    /// glyph shifts up `statusIconVerticalOffset` points once the button
+    /// centers it.
+    private func adjustStatusImage(_ image: NSImage?) -> NSImage? {
+        guard let image, statusIconVerticalOffset != 0 else { return image }
+        let width = image.size.width
+        let height = image.size.height
+        let canvas = NSImage(size: NSSize(width: width, height: height + statusIconVerticalOffset * 2))
+        canvas.lockFocus()
+        image.draw(in: NSRect(x: 0, y: canvas.size.height - height, width: width, height: height))
+        canvas.unlockFocus()
+        canvas.isTemplate = true
+        return canvas
+    }
+
+    // MARK: - Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let alerts = AlertCenter.shared.alerts
+
+        if alerts.isEmpty {
+            addItem(menu, "Nothing waiting", nil, enabled: false)
+        } else {
+            addItem(menu, alerts.count == 1 ? "1 agent waiting for you" : "\(alerts.count) agents waiting for you",
+                    nil, enabled: false)
+            for alert in alerts.prefix(6) {
+                let item = NSMenuItem(title: "", action: #selector(focusAlert(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = alert.id.uuidString
+                item.attributedTitle = menuTitle(for: alert)
+                item.toolTip = tooltip(for: alert)
+                item.image = BrandIcon.menuBarImage(for: alert.source)
+                    ?? NSImage(
+                        systemSymbolName: BrandIcon.fallbackSymbol(for: alert.source, kind: alert.kind),
+                        accessibilityDescription: nil
+                    )
+                item.image?.isTemplate = true
+                menu.addItem(item)
+            }
+            if alerts.count > 6 {
+                addItem(menu, "…and \(alerts.count - 6) more", nil, enabled: false)
+            }
+        }
+
+        menu.addItem(.separator())
+        addItem(menu, "Clear All", #selector(clearAll), enabled: !alerts.isEmpty)
+        addItem(menu, "Test Alert", #selector(testAlert))
+
+        menu.addItem(.separator())
+        addItem(menu, "Play Sound", #selector(toggleSound), enabled: true,
+                state: Settings.shared.soundEnabled)
+        addItem(menu, "Only Alert When Terminal Isn't Focused", #selector(toggleOnlyUnfocused),
+                enabled: true, state: Settings.shared.onlyWhenUnfocused)
+        addItem(menu, "Launch at Login", #selector(toggleLaunchAtLogin), enabled: true,
+                state: launchAtLoginEnabled)
+
+        let durationItem = NSMenuItem(title: "Banner Duration", action: nil, keyEquivalent: "")
+        let durationMenu = NSMenu()
+        for seconds in [5.0, 10.0, 20.0] {
+            let item = NSMenuItem(title: "\(Int(seconds)) seconds",
+                                  action: #selector(setBannerDuration(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = seconds
+            item.state = abs(Settings.shared.bannerSeconds - seconds) < 0.5 ? .on : .off
+            durationMenu.addItem(item)
+        }
+        durationItem.submenu = durationMenu
+        menu.addItem(durationItem)
+
+        let previewItem = NSMenuItem(title: "Answer Preview", action: nil, keyEquivalent: "")
+        let previewMenu = NSMenu()
+        for style in AnswerStyle.allCases {
+            let item = NSMenuItem(title: style.rawValue,
+                                  action: #selector(setAnswerStyle(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = style.rawValue
+            item.state = Settings.shared.answerStyle == style ? .on : .off
+            previewMenu.addItem(item)
+        }
+        previewItem.submenu = previewMenu
+        menu.addItem(previewItem)
+
+        menu.addItem(.separator())
+        let listening = EventServer.shared.port
+        addItem(menu, listening > 0 ? "Listening on 127.0.0.1:\(listening)" : "Listener not running",
+                nil, enabled: false)
+        addItem(menu, "Setup Instructions…", #selector(showSetup))
+
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit AgentPing", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        menu.addItem(quit)
+    }
+
+    private func menuTitle(for alert: PendingAlert) -> NSAttributedString {
+        let title = NSMutableAttributedString()
+        title.append(NSAttributedString(
+            string: "\(alert.source)  ",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        ))
+        title.append(NSAttributedString(
+            string: alert.title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .regular),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        ))
+        return title
+    }
+
+    private func tooltip(for alert: PendingAlert) -> String {
+        var parts = [alert.message]
+        if let cwd = alert.cwd { parts.append(cwd) }
+        return parts.joined(separator: "\n")
+    }
+
+    private func addItem(_ menu: NSMenu,
+                         _ title: String,
+                         _ action: Selector?,
+                         enabled: Bool = true,
+                         state: Bool = false) {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.isEnabled = enabled
+        item.state = state ? .on : .off
+        menu.addItem(item)
+    }
+
+    private var launchAtLoginEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    // MARK: - Actions
+
+    @objc private func focusAlert(_ sender: NSMenuItem) {
+        guard let idString = sender.representedObject as? String,
+              let id = UUID(uuidString: idString),
+              let alert = AlertCenter.shared.alerts.first(where: { $0.id == id }) else { return }
+        AlertCenter.shared.focus(alert)
+    }
+
+    @objc private func clearAll() {
+        AlertCenter.shared.clearAll()
+    }
+
+    @objc private func testAlert() {
+        AlertCenter.shared.testAlert()
+    }
+
+    @objc private func toggleSound() {
+        Settings.shared.soundEnabled.toggle()
+        refreshUI()
+    }
+
+    @objc private func toggleOnlyUnfocused() {
+        Settings.shared.onlyWhenUnfocused.toggle()
+        refreshUI()
+    }
+
+    @objc private func setBannerDuration(_ sender: NSMenuItem) {
+        guard let seconds = sender.representedObject as? Double else { return }
+        Settings.shared.bannerSeconds = seconds
+        refreshUI()
+    }
+
+    @objc private func setAnswerStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let style = AnswerStyle(rawValue: raw) else { return }
+        Settings.shared.answerStyle = style
+        refreshUI()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        do {
+            if launchAtLoginEnabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't update the login item"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+        refreshUI()
+    }
+
+    @objc private func showSetup() {
+        if let window = setupWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let hosting = NSHostingView(rootView: SetupView(onClose: { [weak self] in
+            self?.setupWindow?.close()
+        }))
+        hosting.frame = NSRect(x: 0, y: 0, width: 580, height: 660)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 580, height: 660),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "AgentPing Setup"
+        window.contentView = hosting
+        window.isReleasedWhenClosed = false
+        window.center()
+        setupWindow = window
+
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Helpers
+
+    private func observeActivations() {
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let bundleID = app.bundleIdentifier else { return }
+            AlertCenter.shared.terminalActivated(bundleID)
+        }
+    }
+
+    private func writePortFile(_ port: UInt16) {
+        let directory = Log.directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? "\(port)\n".write(to: directory.appendingPathComponent("port"),
+                               atomically: true,
+                               encoding: .utf8)
+    }
+}

@@ -1,0 +1,60 @@
+#!/bin/bash
+# Send an alert to AgentPing from any script.
+#
+#   agentping "Build finished"
+#   agentping --kind permission --source "My Tool" "Approve the deploy?"
+set -u
+
+SOURCE="Terminal"
+KIND="info"
+MESSAGE=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --source)
+            SOURCE="${2:-Terminal}"
+            shift 2
+            ;;
+        --kind)
+            KIND="${2:-info}"
+            shift 2
+            ;;
+        --)
+            shift
+            MESSAGE="$*"
+            break
+            ;;
+        *)
+            MESSAGE="${MESSAGE:+$MESSAGE }$1"
+            shift
+            ;;
+    esac
+done
+
+[ -n "$MESSAGE" ] || MESSAGE="A task needs your attention."
+
+STATE_DIR="$HOME/.agentping"
+PORT="$(tr -dc '0-9' < "$STATE_DIR/port" 2>/dev/null || true)"
+[ -n "$PORT" ] || PORT="${AGENTPING_PORT:-45731}"
+
+TOKEN="$(tr -d '[:space:]' < "$STATE_DIR/token" 2>/dev/null || true)"
+
+TTY_VALUE="$(tty 2>/dev/null || true)"
+case "$TTY_VALUE" in
+    /dev/*) ;;
+    *) TTY_VALUE="" ;;
+esac
+
+curl -sS -m 1 --connect-timeout 0.4 \
+    -X POST "http://127.0.0.1:$PORT/notify" \
+    -H "Content-Type: text/plain" \
+    -H "X-AgentPing-Token: $TOKEN" \
+    -H "X-AgentPing-Source: $SOURCE" \
+    -H "X-AgentPing-Kind: $KIND" \
+    -H "X-AgentPing-TermProgram: ${TERM_PROGRAM:-}" \
+    -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
+    -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
+    -H "X-AgentPing-TTY: $TTY_VALUE" \
+    --data-binary "$MESSAGE" >/dev/null 2>&1 || true
+
+exit 0
