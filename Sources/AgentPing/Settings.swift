@@ -37,4 +37,56 @@ final class Settings {
         }
         set { defaults.set(newValue.rawValue, forKey: "answerStyle"); onChange?() }
     }
+
+    // MARK: - Notification gating
+
+    var notifyInNotificationCenter: Bool {
+        get { defaults.object(forKey: "notifyInNotificationCenter") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "notifyInNotificationCenter"); onChange?() }
+    }
+
+    var dndEnabled: Bool {
+        get { defaults.object(forKey: "dndEnabled") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "dndEnabled"); onChange?() }
+    }
+
+    /// Minutes from midnight. Default quiet hours are 22:00–07:00.
+    var dndStartMinutes: Int {
+        get { defaults.object(forKey: "dndStartMinutes") as? Int ?? 22 * 60 }
+        set { defaults.set(newValue, forKey: "dndStartMinutes"); onChange?() }
+    }
+
+    var dndEndMinutes: Int {
+        get { defaults.object(forKey: "dndEndMinutes") as? Int ?? 7 * 60 }
+        set { defaults.set(newValue, forKey: "dndEndMinutes"); onChange?() }
+    }
+
+    var snoozeUntil: Date? {
+        get { defaults.object(forKey: "snoozeUntil") as? Date }
+        set { defaults.set(newValue, forKey: "snoozeUntil"); onChange?() }
+    }
+
+    var mutedSources: Set<String> {
+        get { Set(defaults.stringArray(forKey: "mutedSources") ?? []) }
+        set { defaults.set(Array(newValue).sorted(), forKey: "mutedSources"); onChange?() }
+    }
+
+    func isSourceMuted(_ source: String) -> Bool {
+        let slug = BrandIcon.slug(for: source) ?? source.lowercased()
+        return mutedSources.contains(slug)
+    }
+
+    /// True during quiet hours, or while a one-off snooze is active.
+    func isSilenced(at date: Date = Date()) -> Bool {
+        if let until = snoozeUntil, date < until { return true }
+        guard dndEnabled else { return false }
+
+        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+
+        if dndStartMinutes <= dndEndMinutes {
+            return minutes >= dndStartMinutes && minutes < dndEndMinutes
+        }
+        return minutes >= dndStartMinutes || minutes < dndEndMinutes // wraps midnight
+    }
 }

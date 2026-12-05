@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UserNotifications
 
 /// Owns the list of pending alerts and decides whether an incoming event
 /// should produce a visible banner.
@@ -44,11 +45,11 @@ final class AlertCenter {
         // While the terminal is frontmost, suppress only actionable prompts
         // (permission/question) — they're already on screen. "Finished" and
         // other notifications still fire, so you always know when a prompt
-        // completes.
+        // completes. Muted sources and Do Not Disturb silence everything.
+        let quiet = settings.isSourceMuted(payload.source) || settings.isSilenced()
         let silent = !force
-            && settings.onlyWhenUnfocused
-            && terminalIsFocused
-            && payload.kind.isActionable
+            && (quiet
+                || (settings.onlyWhenUnfocused && terminalIsFocused && payload.kind.isActionable))
 
         let title = payload.title.isEmpty ? payload.kind.title : payload.title
         var message = payload.message.isEmpty ? title : payload.message
@@ -98,13 +99,29 @@ final class AlertCenter {
         if alerts.count > 20 { alerts = Array(alerts.prefix(20)) }
 
         if silent {
-            Log.write("stored silently (terminal is focused): \(alert.kind.rawValue) from \(alert.source)")
+            Log.write("stored silently: \(alert.kind.rawValue) from \(alert.source)")
         } else {
             banner.show(alert, seconds: settings.bannerSeconds)
             if settings.soundEnabled { playSound(for: alert.kind) }
+            postSystemNotification(alert)
         }
 
         onChange?()
+    }
+
+    /// Mirror the alert to macOS Notification Center so it isn't missed.
+    private func postSystemNotification(_ alert: PendingAlert) {
+        guard settings.notifyInNotificationCenter else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "\(alert.source) — \(alert.title)"
+        content.body = alert.message
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: alert.id.uuidString,
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
     }
 
     private var testIndex = 0

@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
@@ -44,6 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observeActivations()
         refreshUI()
         Log.write("AgentPing launched")
+
+        if Settings.shared.notifyInNotificationCenter {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
 
         if CommandLine.arguments.contains("--test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
@@ -204,8 +209,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 state: Settings.shared.soundEnabled)
         addItem(menu, "Only Alert When Terminal Isn't Focused", #selector(toggleOnlyUnfocused),
                 enabled: true, state: Settings.shared.onlyWhenUnfocused)
+        addItem(menu, "Also Notify in Notification Center", #selector(toggleNotificationCenter),
+                enabled: true, state: Settings.shared.notifyInNotificationCenter)
+        addItem(menu, "Do Not Disturb (22:00–07:00)", #selector(toggleDND),
+                enabled: true, state: Settings.shared.dndEnabled)
+        addItem(menu, snoozeTitle(), #selector(toggleSnooze), enabled: true,
+                state: Settings.shared.snoozeUntil.map { Date() < $0 } == true)
         addItem(menu, "Launch at Login", #selector(toggleLaunchAtLogin), enabled: true,
                 state: launchAtLoginEnabled)
+
+        let muteItem = NSMenuItem(title: "Mute", action: nil, keyEquivalent: "")
+        let muteMenu = NSMenu()
+        for (name, slug) in [("Claude Code", "claude"), ("Copilot CLI", "copilot"), ("OpenCode", "opencode")] {
+            let item = NSMenuItem(title: name, action: #selector(toggleMuteSource(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = slug
+            item.state = Settings.shared.mutedSources.contains(slug) ? .on : .off
+            muteMenu.addItem(item)
+        }
+        muteItem.submenu = muteMenu
+        menu.addItem(muteItem)
 
         let durationItem = NSMenuItem(title: "Banner Duration", action: nil, keyEquivalent: "")
         let durationMenu = NSMenu()
@@ -313,6 +336,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleOnlyUnfocused() {
         Settings.shared.onlyWhenUnfocused.toggle()
         refreshUI()
+    }
+
+    @objc private func toggleNotificationCenter() {
+        Settings.shared.notifyInNotificationCenter.toggle()
+        if Settings.shared.notifyInNotificationCenter {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+        refreshUI()
+    }
+
+    @objc private func toggleDND() {
+        Settings.shared.dndEnabled.toggle()
+        refreshUI()
+    }
+
+    @objc private func toggleSnooze() {
+        if Settings.shared.snoozeUntil.map({ Date() < $0 }) == true {
+            Settings.shared.snoozeUntil = nil
+        } else {
+            Settings.shared.snoozeUntil = Date().addingTimeInterval(3600)
+        }
+        refreshUI()
+    }
+
+    @objc private func toggleMuteSource(_ sender: NSMenuItem) {
+        guard let slug = sender.representedObject as? String else { return }
+        var muted = Settings.shared.mutedSources
+        if muted.contains(slug) { muted.remove(slug) } else { muted.insert(slug) }
+        Settings.shared.mutedSources = muted
+        refreshUI()
+    }
+
+    private func snoozeTitle() -> String {
+        if let until = Settings.shared.snoozeUntil, Date() < until {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            return "Snoozed until \(formatter.string(from: until))"
+        }
+        return "Snooze 1 hour"
     }
 
     @objc private func setBannerDuration(_ sender: NSMenuItem) {

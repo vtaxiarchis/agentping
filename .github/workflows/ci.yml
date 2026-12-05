@@ -16,10 +16,7 @@ jobs:
       - name: Show toolchain
         run: swift --version
 
-      - name: Build release
-        run: swift build -c release
-
-      - name: Package .app bundle
+      - name: Build universal & package .app
         run: ./scripts/build.sh
 
       - name: Zip the app
@@ -30,6 +27,6 @@ jobs:
       - name: Upload .app artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AgentPing-macOS-arm64
+          name: AgentPing-macOS-universal
           path: build/AgentPing.app.zip
           if-no-files-found: error

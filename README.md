@@ -88,9 +88,9 @@ That's it. The installer:
 Restart any already-open CLI sessions so they pick up the hooks.
 
 > **Downloading a build instead?** CI packages the `.app` as an artifact
-> (`AgentPing-macOS-arm64.zip`, arm64, ad-hoc signed). Unzip, move to
-> `~/Applications`, then right-click → **Open** the first time (Gatekeeper —
-> it's not notarized). Building from source is the smoothest path.
+> (`AgentPing-macOS-universal.zip`, Intel + Apple Silicon, ad-hoc signed).
+> Unzip, move to `~/Applications`, then right-click → **Open** the first time
+> (Gatekeeper — it's not notarized). Building from source is the smoothest path.
 
 ---
 
@@ -192,6 +192,9 @@ Click the menu bar icon to:
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
 - **Play Sound**
 - **Only Alert When Terminal Isn't Focused**
+- **Also Notify in Notification Center**
+- **Do Not Disturb** (quiet hours) · **Snooze 1 hour**
+- **Mute** (per CLI: Claude / Copilot / OpenCode)
 - **Launch at Login**
 - **Banner Duration** (5 / 10 / 20 s)
 - **Answer Preview** (First line / Summary)
