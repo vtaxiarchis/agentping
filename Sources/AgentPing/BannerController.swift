@@ -90,7 +90,21 @@ final class BannerController {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
-        panel.contentView = hosting
+
+        // Native macOS vibrancy: a blurred, translucent material that shows
+        // what's behind the banner, like the system HUD/notifications.
+        let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        effect.material = .hudWindow
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 14
+        effect.layer?.masksToBounds = true
+        panel.contentView = effect
+
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.autoresizingMask = [.width, .height]
+        effect.addSubview(hosting)
 
         panel.alphaValue = 0
         panel.setFrame(start, display: true)
