@@ -4,7 +4,7 @@ import ServiceManagement
 import SwiftUI
 import UserNotifications
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private var activationObserver: NSObjectProtocol?
@@ -47,7 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshUI()
         Log.write("AgentPing launched")
 
-        if Settings.shared.notifyInNotificationCenter {
+        UNUserNotificationCenter.current().delegate = self
+        if Settings.shared.notificationStyle != .banner {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
 
@@ -65,6 +66,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         try? FileManager.default.removeItem(at: Log.directory.appendingPathComponent("port"))
         EventServer.shared.stop()
         Log.write("AgentPing terminated")
+    }
+
+    /// Clicking a native notification focuses the terminal that produced it.
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        if let source = info["source"] as? String {
+            var alert = PendingAlert(kind: .info, source: source, title: "", message: "")
+            alert.bundleID = (info["bundleID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.termProgram = (info["termProgram"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.itermSessionID = (info["itermSessionID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.tty = (info["tty"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            AlertCenter.shared.focus(alert)
+        }
+        completionHandler()
     }
 
     // MARK: - Status item
@@ -210,8 +227,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 state: Settings.shared.soundEnabled)
         addItem(menu, "Only Alert When Terminal Isn't Focused", #selector(toggleOnlyUnfocused),
                 enabled: true, state: Settings.shared.onlyWhenUnfocused)
-        addItem(menu, "Also Notify in Notification Center", #selector(toggleNotificationCenter),
-                enabled: true, state: Settings.shared.notifyInNotificationCenter)
         addItem(menu, "Do Not Disturb (22:00–07:00)", #selector(toggleDND),
                 enabled: true, state: Settings.shared.dndEnabled)
         addItem(menu, snoozeTitle(), #selector(toggleSnooze), enabled: true,
@@ -230,6 +245,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         muteItem.submenu = muteMenu
         menu.addItem(muteItem)
+
+        let styleItem = NSMenuItem(title: "Notification Style", action: nil, keyEquivalent: "")
+        let styleMenu = NSMenu()
+        for style in NotificationStyle.allCases {
+            let item = NSMenuItem(title: style.rawValue,
+                                  action: #selector(setNotificationStyle(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = style.rawValue
+            item.state = Settings.shared.notificationStyle == style ? .on : .off
+            styleMenu.addItem(item)
+        }
+        styleItem.submenu = styleMenu
+        menu.addItem(styleItem)
 
         let durationItem = NSMenuItem(title: "Banner Duration", action: nil, keyEquivalent: "")
         let durationMenu = NSMenu()
@@ -339,9 +368,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshUI()
     }
 
-    @objc private func toggleNotificationCenter() {
-        Settings.shared.notifyInNotificationCenter.toggle()
-        if Settings.shared.notifyInNotificationCenter {
+    @objc private func setNotificationStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let style = NotificationStyle(rawValue: raw) else { return }
+        Settings.shared.notificationStyle = style
+        if style != .banner {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
         refreshUI()

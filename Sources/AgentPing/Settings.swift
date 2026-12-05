@@ -1,6 +1,12 @@
 import Foundation
 import AgentPingCore
 
+enum NotificationStyle: String, CaseIterable {
+    case banner = "Floating banner"
+    case system = "Notification Center"
+    case both = "Both"
+}
+
 final class Settings {
     static let shared = Settings()
 
@@ -41,9 +47,15 @@ final class Settings {
 
     // MARK: - Notification gating
 
-    var notifyInNotificationCenter: Bool {
-        get { defaults.object(forKey: "notifyInNotificationCenter") as? Bool ?? false }
-        set { defaults.set(newValue, forKey: "notifyInNotificationCenter"); onChange?() }
+    var notificationStyle: NotificationStyle {
+        get {
+            if let raw = defaults.object(forKey: "notificationStyle") as? String,
+               let style = NotificationStyle(rawValue: raw) {
+                return style
+            }
+            return .system
+        }
+        set { defaults.set(newValue.rawValue, forKey: "notificationStyle"); onChange?() }
     }
 
     var dndEnabled: Bool {

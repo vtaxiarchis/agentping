@@ -41,8 +41,10 @@ that tell it when something needs your attention.
 
 ## What it does
 
-- **Floating banner** (top-right, on the screen you're using) with the agent
-  name, alert type, message, working directory, and a sound.
+- **Native notifications** by default — a macOS Notification Center alert with
+  the agent name, message, and working directory. Click it to focus the
+  terminal. Prefer the in-app look? Switch to **Floating banner** (a top-right
+  card with logo, answer text, countdown, and Open/Dismiss) or **Both**.
 - **Only when the terminal isn't focused** for permission/question prompts —
   they're already on your screen. "Finished" notifications always fire.
 - **Quotes the answer** — the first line, or an offline extractive summary
@@ -192,7 +194,7 @@ Click the menu bar icon to:
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
 - **Play Sound**
 - **Only Alert When Terminal Isn't Focused**
-- **Also Notify in Notification Center**
+- **Notification Style** (Floating banner / Notification Center / Both)
 - **Do Not Disturb** (quiet hours) · **Snooze 1 hour**
 - **Mute** (per CLI: Claude / Copilot / OpenCode)
 - **Launch at Login**

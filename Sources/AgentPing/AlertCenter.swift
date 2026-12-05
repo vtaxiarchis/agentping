@@ -102,21 +102,34 @@ final class AlertCenter {
         if silent {
             Log.write("stored silently: \(alert.kind.rawValue) from \(alert.source)")
         } else {
-            banner.show(alert, seconds: settings.bannerSeconds)
-            if settings.soundEnabled { playSound(for: alert.kind) }
-            postSystemNotification(alert)
+            switch settings.notificationStyle {
+            case .banner:
+                banner.show(alert, seconds: settings.bannerSeconds)
+                if settings.soundEnabled { playSound(for: alert.kind) }
+            case .system:
+                postSystemNotification(alert)
+            case .both:
+                banner.show(alert, seconds: settings.bannerSeconds)
+                postSystemNotification(alert)
+            }
         }
 
         onChange?()
     }
 
-    /// Mirror the alert to macOS Notification Center so it isn't missed.
+    /// Post a native macOS notification. Clicking it focuses the terminal.
     private func postSystemNotification(_ alert: PendingAlert) {
-        guard settings.notifyInNotificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = "\(alert.source) — \(alert.title)"
         content.body = alert.message
         content.sound = .default
+        content.userInfo = [
+            "source": alert.source,
+            "bundleID": alert.bundleID ?? "",
+            "termProgram": alert.termProgram ?? "",
+            "itermSessionID": alert.itermSessionID ?? "",
+            "tty": alert.tty ?? "",
+        ]
         let request = UNNotificationRequest(
             identifier: alert.id.uuidString,
             content: content,
