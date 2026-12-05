@@ -12,8 +12,19 @@ Electron, no background service, no account. Just a Swift app and small hooks
 that tell it when something needs your attention.
 
 <p align="center">
-  <img src="docs/banner.svg" alt="AgentPing banner: Claude Code is waiting for permission to run Bash in ~/Repos/my-project, with Dismiss and Open buttons and a countdown bar" width="560">
+  <img src="docs/native-notification.svg" alt="AgentPing native macOS notification: Claude Code — Permission needed" width="460">
+  <br>
+  <sub><b>Native macOS notification</b> — the default. Click it to jump straight to the terminal tab.</sub>
 </p>
+
+<p align="center">
+  <img src="docs/banner-claude.svg" alt="Floating banner: Claude Code needs permission to use Bash" width="430"><br>
+  <img src="docs/banner-copilot.svg" alt="Floating banner: Copilot CLI is waiting for an answer about the deploy" width="430"><br>
+  <img src="docs/banner-opencode.svg" alt="Floating banner: OpenCode finished and added dark-mode support" width="430"><br>
+  <sub><b>Floating banner</b> — optional in-app card, one look per CLI (Claude Code, Copilot CLI, OpenCode)</sub>
+</p>
+
+**Choose your style** from the menu bar: **Notification Style ▸ Notification Center / Floating banner / Both**.
 
 ---
 
@@ -34,16 +45,15 @@ that tell it when something needs your attention.
 
 ## What it does
 
-- **Native notifications** by default — a macOS Notification Center alert with
-  the agent name, message, and working directory. Click it to focus the
-  terminal. Prefer the in-app look? Switch to **Floating banner** (a top-right
-  card with logo, answer text, countdown, and Open/Dismiss) or **Both**.
+- **Your choice of notification** — a native **Notification Center** alert
+  (default), the richer **Floating banner**, or **Both**. Click either one to
+  focus the terminal.
 - **Only when the terminal isn't focused** for permission/question prompts —
   they're already on your screen. "Finished" notifications always fire.
 - **Quotes the answer** — the first line, or an offline extractive summary
   (choose in the menu).
-- **Menu bar** shows the waiting CLI's logo (Claude, Copilot, OpenCode) with a
-  count, or `terminal.fill` when idle.
+- **Menu bar** shows the waiting CLI's logo with a count, or your chosen idle
+  icon (AgentPing mark, terminal, bolt, …).
 - **Click to focus** the exact terminal tab (Terminal.app / iTerm2), not just
   the app.
 - **Smart details**: a countdown bar that pauses on hover, grouped "+N more"
@@ -201,6 +211,16 @@ Settings are stored in `UserDefaults` (`com.agentping.app`).
 ---
 
 ## Customization
+
+### Notification style
+
+**Notification Style** in the menu switches between:
+
+- **Notification Center** (default) — a standard macOS alert that respects Focus
+  modes; clicking it focuses the terminal.
+- **Floating banner** — the in-app card with the CLI logo, answer preview,
+  countdown bar, and **Open** / **Dismiss** buttons.
+- **Both** — the banner plus a Notification Center entry.
 
 ### Icons
 

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="124" viewBox="0 0 420 124" role="img" aria-labelledby="apTitle apDesc">
+  <title id="apTitle">AgentPing floating banner for Copilot CLI</title>
+  <desc id="apDesc">Copilot CLI is waiting for an answer about the deploy in ~/Repos/api.</desc>
+
+  <defs>
+    <linearGradient id="cardLight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FCFCFD"/>
+      <stop offset="1" stop-color="#EFEFF4"/>
+    </linearGradient>
+    <linearGradient id="cardDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#313136"/>
+      <stop offset="1" stop-color="#232327"/>
+    </linearGradient>
+    <clipPath id="cardClip">
+      <rect width="420" height="124" rx="14"/>
+    </clipPath>
+    <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="128%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000000" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <style>
+    svg {
+      color-scheme: light dark;
+      --card: url(#cardLight);
+      --ring: #FCFCFD;
+      --primary: #1D1D1F;
+      --secondary: #6E6E73;
+      --tertiary: rgba(60,60,67,0.55);
+      --track: rgba(0,0,0,0.08);
+      --button: rgba(0,0,0,0.06);
+      --border: rgba(0,0,0,0.10);
+      --accent: #007AFF;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --card: url(#cardDark);
+        --ring: #2C2C31;
+        --primary: #F5F5F7;
+        --secondary: #A1A1A6;
+        --tertiary: rgba(235,235,245,0.50);
+        --track: rgba(255,255,255,0.12);
+        --button: rgba(255,255,255,0.10);
+        --border: rgba(255,255,255,0.14);
+      }
+      .mono { filter: invert(1); }
+    }
+    .card    { fill: var(--card); }
+    .border  { fill: none; stroke: var(--border); stroke-width: 1; }
+    .src     { fill: var(--secondary); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
+    .dot     { fill: var(--secondary); font-size: 10px; font-weight: 400; letter-spacing: 0; opacity: 0.5; }
+    .time    { fill: var(--secondary); font-size: 10px; font-weight: 400; letter-spacing: 0; opacity: 0.85; }
+    .pill    { fill: var(--accent); font-size: 10px; font-weight: 700; }
+    .title   { fill: var(--primary); font-size: 14px; font-weight: 600; }
+    .msg     { fill: var(--secondary); font-size: 11.5px; }
+    .cwd     { fill: var(--tertiary); font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .btn     { fill: var(--button); }
+    .btnText { fill: var(--primary); font-size: 11px; font-weight: 500; }
+    .openText{ fill: #FFFFFF; font-size: 11px; font-weight: 600; }
+    .track   { fill: var(--track); }
+  </style>
+
+  <g filter="url(#cardShadow)">
+    <rect class="card" width="420" height="124" rx="14"/>
+  </g>
+
+  <g clip-path="url(#cardClip)">
+    <!-- Source badge -->
+    <rect x="14" y="14" width="44" height="44" rx="11" fill="#007AFF" fill-opacity="0.14" stroke="#007AFF" stroke-opacity="0.20"/>
+    <image class="mono" x="23.5" y="23.5" width="25" height="25" href="data:image/png;base64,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"/>
+
+    <!-- Kind badge -->
+    <circle cx="52.5" cy="52.5" r="7.5" fill="var(--ring)"/>
+    <circle cx="52.5" cy="52.5" r="6" fill="#007AFF"/>
+    <text x="52.5" y="55.8" text-anchor="middle" font-size="8.6" font-weight="700" fill="#FFFFFF">?</text>
+
+    <!-- Header -->
+    <text x="70" y="27" class="src">COPILOT CLI<tspan class="dot" dx="4">·</tspan><tspan class="time" dx="4">12s ago</tspan></text>
+    
+
+    <!-- Body -->
+    <text x="70" y="50" class="title">Waiting for your answer</text>
+    <text x="70" y="67" class="msg">Copilot CLI has a question about the deploy.</text>
+    <text x="70" y="82" class="cwd">~/Repos/api</text>
+
+    <!-- Footer -->
+    <rect x="283" y="86" width="62" height="24" rx="7" class="btn"/>
+    <text x="314" y="102" text-anchor="middle" class="btnText">Dismiss</text>
+    <rect x="353" y="86" width="53" height="24" rx="7" fill="#007AFF"/>
+    <text x="379.5" y="102" text-anchor="middle" class="openText">Open</text>
+
+    <!-- Countdown -->
+    <rect x="0" y="122" width="420" height="2" class="track"/>
+    <rect x="0" y="122" width="168" height="2" fill="#007AFF" fill-opacity="0.75"/>
+  </g>
+
+  <rect class="border" x="0.5" y="0.5" width="419" height="123" rx="13.5"/>
+</svg>
