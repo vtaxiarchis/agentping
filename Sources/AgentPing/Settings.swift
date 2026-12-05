@@ -42,7 +42,7 @@ final class Settings {
     // MARK: - Notification gating
 
     var notifyInNotificationCenter: Bool {
-        get { defaults.object(forKey: "notifyInNotificationCenter") as? Bool ?? true }
+        get { defaults.object(forKey: "notifyInNotificationCenter") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "notifyInNotificationCenter"); onChange?() }
     }
 
