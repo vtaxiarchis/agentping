@@ -199,6 +199,7 @@ Click the menu bar icon to:
 - **Mute** (per CLI: Claude / Copilot / OpenCode)
 - **Launch at Login**
 - **Banner Duration** (5 / 10 / 20 s)
+- **Idle Icon** (AgentPing / Terminal / Bolt / Radiowaves / Bell / Eye / Waveform)
 - **Answer Preview** (First line / Summary)
 - **Setup Instructions…** (a copy-paste guide)
 

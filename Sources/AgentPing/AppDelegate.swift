@@ -164,9 +164,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func idleStatusImage() -> NSImage? {
-        // terminal.fill at 15 pt renders ~18×14, in line with the logos.
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        let image = NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: "AgentPing")?
+        let icon = Settings.shared.idleIcon
+        if icon == .agentping {
+            return BrandIcon.menuBarImage(for: "AgentPing")
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: icon.pointSize, weight: .regular)
+        let image = NSImage(systemSymbolName: icon.symbolName, accessibilityDescription: "AgentPing")?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         return image
@@ -259,6 +262,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         styleItem.submenu = styleMenu
         menu.addItem(styleItem)
+
+        let idleIconItem = NSMenuItem(title: "Idle Icon", action: nil, keyEquivalent: "")
+        let idleIconMenu = NSMenu()
+        for icon in IdleIcon.allCases {
+            let item = NSMenuItem(title: icon.rawValue,
+                                  action: #selector(setIdleIcon(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = icon.rawValue
+            item.state = Settings.shared.idleIcon == icon ? .on : .off
+            idleIconMenu.addItem(item)
+        }
+        idleIconItem.submenu = idleIconMenu
+        menu.addItem(idleIconItem)
 
         let durationItem = NSMenuItem(title: "Banner Duration", action: nil, keyEquivalent: "")
         let durationMenu = NSMenu()
@@ -419,6 +436,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let raw = sender.representedObject as? String,
               let style = AnswerStyle(rawValue: raw) else { return }
         Settings.shared.answerStyle = style
+        refreshUI()
+    }
+
+    @objc private func setIdleIcon(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let icon = IdleIcon(rawValue: raw) else { return }
+        Settings.shared.idleIcon = icon
         refreshUI()
     }
 

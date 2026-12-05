@@ -7,6 +7,40 @@ enum NotificationStyle: String, CaseIterable {
     case both = "Both"
 }
 
+enum IdleIcon: String, CaseIterable {
+    case agentping = "AgentPing"
+    case terminal = "Terminal"
+    case bolt = "Bolt"
+    case radiowaves = "Radiowaves"
+    case bell = "Bell"
+    case eye = "Eye"
+    case waveform = "Waveform"
+
+    var symbolName: String {
+        switch self {
+        case .agentping: return ""
+        case .terminal: return "terminal.fill"
+        case .bolt: return "bolt.fill"
+        case .radiowaves: return "dot.radiowaves.left.and.right"
+        case .bell: return "bell.fill"
+        case .eye: return "eye.fill"
+        case .waveform: return "waveform"
+        }
+    }
+
+    var pointSize: CGFloat {
+        switch self {
+        case .agentping: return 0
+        case .terminal: return 15
+        case .bolt: return 16
+        case .radiowaves: return 14
+        case .bell: return 16
+        case .eye: return 15
+        case .waveform: return 15
+        }
+    }
+}
+
 final class Settings {
     static let shared = Settings()
 
@@ -56,6 +90,17 @@ final class Settings {
             return .system
         }
         set { defaults.set(newValue.rawValue, forKey: "notificationStyle"); onChange?() }
+    }
+
+    var idleIcon: IdleIcon {
+        get {
+            if let raw = defaults.object(forKey: "idleIcon") as? String,
+               let icon = IdleIcon(rawValue: raw) {
+                return icon
+            }
+            return .agentping
+        }
+        set { defaults.set(newValue.rawValue, forKey: "idleIcon"); onChange?() }
     }
 
     var dndEnabled: Bool {

@@ -12,6 +12,7 @@ enum BrandIcon {
         if name.contains("claude") { return "claude" }
         if name.contains("copilot") { return "copilot" }
         if name.contains("opencode") || name.contains("open code") { return "opencode" }
+        if name.contains("agentping") || name == "agent ping" { return "agentping" }
         return nil
     }
 
