@@ -11,7 +11,7 @@ final class AgentPingTests: XCTestCase {
         XCTAssertEqual(AlertKind.fromToken("idle_prompt"), .idle)
         XCTAssertEqual(AlertKind.fromToken("session.idle"), .idle)
         XCTAssertEqual(AlertKind.fromToken("agent_completed"), .done)
-        XCTAssertEqual(AlertKind.fromToken("session.execution.succeeded"), .done)
+        XCTAssertEqual(AlertKind.fromToken("session.execution.succeeded"), .idle)
         XCTAssertEqual(AlertKind.fromToken("elicitation_dialog"), .question)
         XCTAssertEqual(AlertKind.fromToken("agent_needs_input"), .question)
         XCTAssertEqual(AlertKind.fromToken("totally-unknown"), .info)

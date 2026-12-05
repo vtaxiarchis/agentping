@@ -52,7 +52,8 @@ public enum AlertKind: String {
         case "question", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input",
              "session.form", "ask":
             return .question
-        case "idle", "idle_prompt", "agent_idle", "session.idle", "waiting":
+        case "idle", "idle_prompt", "agent_idle", "session.idle", "session.execution.succeeded",
+             "session.execution.interrupted", "waiting":
             return .idle
         case "done", "agent_completed", "stop", "finished", "complete", "completed":
             return .done
