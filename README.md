@@ -18,7 +18,7 @@ that tell it when something needs your attention.
 │  Claude needs your permission to use Bash   │
 │  ~/Repos/my-project                         │
 │                        [Dismiss]  [ Open ]  │
-│  ▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░  (countdown)         │
+│  ▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░  (countdown)          │
 └─────────────────────────────────────────────┘
 ```
 
