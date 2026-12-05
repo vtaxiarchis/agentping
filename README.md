@@ -13,12 +13,12 @@ that tell it when something needs your attention.
 
 ```
 ┌─────────────────────────────────────────────┐
-│  🧭 CLAUDE CODE · just now        +2        │
+│  CLAUDE CODE · just now           +2        │
 │  Permission needed                          │
 │  Claude needs your permission to use Bash   │
 │  ~/Repos/my-project                         │
 │                        [Dismiss]  [ Open ]  │
-│  ▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░  (countdown)          │
+│  ##########..........  (countdown)          │
 └─────────────────────────────────────────────┘
 ```
 
