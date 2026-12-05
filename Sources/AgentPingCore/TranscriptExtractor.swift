@@ -1,10 +1,10 @@
 import Foundation
 
 /// Reads the last assistant answer out of a CLI transcript file.
-enum TranscriptExtractor {
+public enum TranscriptExtractor {
     /// The first meaningful line of a block of text, with markdown markers
     /// stripped and truncated for the banner.
-    static func firstLine(of text: String) -> String {
+    public static func firstLine(of text: String) -> String {
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             var line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
@@ -21,7 +21,7 @@ enum TranscriptExtractor {
     /// The last assistant text found in a transcript file (JSONL).
     /// Supports Claude Code (`type: "assistant"`, `message.content[]`) and
     /// Copilot CLI (`type: "assistant.message"`, `data.content`).
-    static func lastAnswerText(from path: String) -> String? {
+    public static func lastAnswerText(from path: String) -> String? {
         guard isAllowedTranscriptPath(path) else { return nil }
 
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)

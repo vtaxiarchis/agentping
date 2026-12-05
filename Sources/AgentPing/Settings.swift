@@ -1,4 +1,5 @@
 import Foundation
+import AgentPingCore
 
 final class Settings {
     static let shared = Settings()

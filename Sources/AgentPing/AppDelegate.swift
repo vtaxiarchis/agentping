@@ -1,4 +1,5 @@
 import AppKit
+import AgentPingCore
 import ServiceManagement
 import SwiftUI
 import UserNotifications

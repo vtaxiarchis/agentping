@@ -8,9 +8,19 @@ let package = Package(
         .executable(name: "AgentPing", targets: ["AgentPing"]),
     ],
     targets: [
+        .target(
+            name: "AgentPingCore",
+            path: "Sources/AgentPingCore"
+        ),
         .executableTarget(
             name: "AgentPing",
+            dependencies: ["AgentPingCore"],
             path: "Sources/AgentPing"
+        ),
+        .testTarget(
+            name: "AgentPingTests",
+            dependencies: ["AgentPingCore"],
+            path: "Tests/AgentPingTests"
         ),
     ]
 )

@@ -293,12 +293,16 @@ falls back to activating the whole app.
 
 ```bash
 swift build -c release        # binary in .build/release/
-./scripts/build.sh            # full .app in build/AgentPing.app
+swift test                    # unit tests (needs Xcode locally; CI runs them)
+./scripts/build.sh            # full universal .app in build/AgentPing.app
 ./scripts/install.sh          # build + install to ~/Applications + hooks
 ./scripts/uninstall.sh        # remove the app and hooks
 ```
 
-CI runs `swift build -c release` and packages the `.app` on every push and PR
+The code is split into two targets: `AgentPingCore` (pure parsing/formatting
+logic) and the `AgentPing` app (UI + server). Tests target `AgentPingCore`.
+
+CI runs `swift test` and packages a universal `.app` on every push and PR
 (`.github/workflows/ci.yml`).
 
 ---

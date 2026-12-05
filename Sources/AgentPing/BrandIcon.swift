@@ -1,4 +1,5 @@
 import AppKit
+import AgentPingCore
 
 /// Per-CLI branding: logo, accent colour and status-item rendering.
 enum BrandIcon {

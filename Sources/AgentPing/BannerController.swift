@@ -1,4 +1,5 @@
 import AppKit
+import AgentPingCore
 import SwiftUI
 
 /// Mutable state observed by the banner view.

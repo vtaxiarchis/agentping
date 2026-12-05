@@ -16,6 +16,9 @@ jobs:
       - name: Show toolchain
         run: swift --version
 
+      - name: Run tests
+        run: swift test
+
       - name: Build universal & package .app
         run: ./scripts/build.sh
 

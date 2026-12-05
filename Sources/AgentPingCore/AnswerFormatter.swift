@@ -1,14 +1,14 @@
 import Foundation
 import NaturalLanguage
 
-enum AnswerStyle: String, CaseIterable {
+public enum AnswerStyle: String, CaseIterable {
     case firstLine = "First line"
     case summary = "Summary"
 }
 
 /// Formats an agent's answer text for the notification banner.
-enum AnswerFormatter {
-    static func format(_ text: String, style: AnswerStyle) -> String {
+public enum AnswerFormatter {
+    public static func format(_ text: String, style: AnswerStyle) -> String {
         switch style {
         case .firstLine: return TranscriptExtractor.firstLine(of: text)
         case .summary: return summarize(text)
@@ -17,7 +17,7 @@ enum AnswerFormatter {
 
     /// Extractive summary using Apple's on-device sentence embeddings.
     /// Falls back to the first sentences when the model isn't available.
-    static func summarize(_ text: String) -> String {
+    public static func summarize(_ text: String) -> String {
         let sentences = sentences(in: text)
         guard sentences.count > 1 else { return TranscriptExtractor.firstLine(of: text) }
 

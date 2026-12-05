@@ -1,16 +1,15 @@
-import AppKit
 import Foundation
 
 // MARK: - Alert kind
 
-enum AlertKind: String {
+public enum AlertKind: String {
     case permission
     case question
     case idle
     case done
     case info
 
-    var title: String {
+    public var title: String {
         switch self {
         case .permission: return "Permission needed"
         case .question: return "Waiting for your answer"
@@ -20,7 +19,7 @@ enum AlertKind: String {
         }
     }
 
-    var symbolName: String {
+    public var symbolName: String {
         switch self {
         case .permission: return "lock.shield.fill"
         case .question: return "questionmark.bubble.fill"
@@ -31,7 +30,7 @@ enum AlertKind: String {
     }
 
     /// Tiny glyph shown in the corner of a source badge.
-    var badgeSymbol: String {
+    public var badgeSymbol: String {
         switch self {
         case .permission: return "lock.fill"
         case .question: return "questionmark"
@@ -41,21 +40,11 @@ enum AlertKind: String {
         }
     }
 
-    var tint: NSColor {
-        switch self {
-        case .permission: return .systemOrange
-        case .question: return .systemBlue
-        case .idle: return .systemPurple
-        case .done: return .systemGreen
-        case .info: return .systemGray
-        }
-    }
-
-    var isActionable: Bool {
+    public var isActionable: Bool {
         self == .permission || self == .question
     }
 
-    static func fromToken(_ token: String) -> AlertKind {
+    public static func fromToken(_ token: String) -> AlertKind {
         switch token.lowercased() {
         case "permission", "permission_prompt", "permission.asked", "permission.updated",
              "permissionrequest", "permission_request":
@@ -75,33 +64,33 @@ enum AlertKind: String {
 
 // MARK: - Pending alert
 
-struct PendingAlert: Identifiable {
-    let id: UUID
-    var kind: AlertKind
-    var source: String
-    var title: String
-    var message: String
-    var sessionID: String?
-    var cwd: String?
-    var bundleID: String?
-    var termProgram: String?
-    var itermSessionID: String?
-    var tty: String?
-    var receivedAt: Date
-    var silentlyDelivered: Bool
+public struct PendingAlert: Identifiable {
+    public let id: UUID
+    public var kind: AlertKind
+    public var source: String
+    public var title: String
+    public var message: String
+    public var sessionID: String?
+    public var cwd: String?
+    public var bundleID: String?
+    public var termProgram: String?
+    public var itermSessionID: String?
+    public var tty: String?
+    public var receivedAt: Date
+    public var silentlyDelivered: Bool
 
-    init(kind: AlertKind,
-         source: String,
-         title: String,
-         message: String,
-         sessionID: String? = nil,
-         cwd: String? = nil,
-         bundleID: String? = nil,
-         termProgram: String? = nil,
-         itermSessionID: String? = nil,
-         tty: String? = nil,
-         receivedAt: Date = Date(),
-         silentlyDelivered: Bool = false) {
+    public init(kind: AlertKind,
+                source: String,
+                title: String,
+                message: String,
+                sessionID: String? = nil,
+                cwd: String? = nil,
+                bundleID: String? = nil,
+                termProgram: String? = nil,
+                itermSessionID: String? = nil,
+                tty: String? = nil,
+                receivedAt: Date = Date(),
+                silentlyDelivered: Bool = false) {
         self.id = UUID()
         self.kind = kind
         self.source = source
@@ -120,23 +109,25 @@ struct PendingAlert: Identifiable {
 
 // MARK: - Incoming hook payload
 
-struct HookPayload {
-    var source: String = "Terminal"
-    var kind: AlertKind = .info
-    var title: String = ""
-    var message: String = ""
-    var sessionID: String?
-    var cwd: String?
-    var bundleID: String?
-    var termProgram: String?
-    var itermSessionID: String?
-    var tty: String?
-    var transcriptPath: String?
+public struct HookPayload {
+    public var source: String = "Terminal"
+    public var kind: AlertKind = .info
+    public var title: String = ""
+    public var message: String = ""
+    public var sessionID: String?
+    public var cwd: String?
+    public var bundleID: String?
+    public var termProgram: String?
+    public var itermSessionID: String?
+    public var tty: String?
+    public var transcriptPath: String?
+
+    public init() {}
 
     /// Parse the body of a hook request. Claude Code, Copilot CLI and the
     /// bundled OpenCode plugin all speak slightly different dialects, so we
     /// accept both snake_case notification hooks and our own flat schema.
-    static func parse(headers: [String: String], body: Data, path: String) -> HookPayload {
+    public static func parse(headers: [String: String], body: Data, path: String) -> HookPayload {
         var payload = HookPayload()
 
         if let raw = headers["x-agentping-source"], !raw.isEmpty {

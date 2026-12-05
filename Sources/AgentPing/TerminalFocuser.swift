@@ -1,4 +1,5 @@
 import AppKit
+import AgentPingCore
 import Foundation
 
 enum TerminalFocuser {
