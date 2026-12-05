@@ -11,16 +11,9 @@ Works with **Claude Code**, **GitHub Copilot CLI**, and **OpenCode** — no
 Electron, no background service, no account. Just a Swift app and small hooks
 that tell it when something needs your attention.
 
-```
-┌─────────────────────────────────────────────┐
-│  CLAUDE CODE · just now           +2        │
-│  Permission needed                          │
-│  Claude needs your permission to use Bash   │
-│  ~/Repos/my-project                         │
-│                        [Dismiss]  [ Open ]  │
-│  ##########..........  (countdown)          │
-└─────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="docs/banner.svg" alt="AgentPing banner: Claude Code is waiting for permission to run Bash in ~/Repos/my-project, with Dismiss and Open buttons and a countdown bar" width="560">
+</p>
 
 ---
 
