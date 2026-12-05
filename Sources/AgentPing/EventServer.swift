@@ -197,7 +197,8 @@ final class EventServer {
         if let origin = request.headers["origin"], !origin.isEmpty { return false }
         if let referer = request.headers["referer"], !referer.isEmpty { return false }
 
-        guard !token.isEmpty else { return true }
+        // Fail closed: if the token is somehow missing, reject everything.
+        guard !token.isEmpty else { return false }
         return request.headers["x-agentping-token"] == token
     }
 

@@ -92,13 +92,13 @@ enum TerminalFocuser {
     }
 
     private static func selectITermSession(_ sessionID: String) -> Bool {
-        let escaped = escape(sessionID)
+        let safe = sanitizeForAppleScript(sessionID)
         let source = """
         tell application "iTerm2"
             repeat with w in windows
                 repeat with t in tabs of w
                     repeat with s in sessions of t
-                        if unique ID of s is "\(escaped)" then
+                        if unique ID of s is "\(safe)" then
                             select w
                             tell w to select t
                             tell s to select
@@ -115,12 +115,12 @@ enum TerminalFocuser {
     }
 
     private static func selectTerminalTab(_ tty: String) -> Bool {
-        let escaped = escape(tty)
+        let safe = sanitizeForAppleScript(tty)
         let source = """
         tell application "Terminal"
             repeat with w in windows
                 repeat with t in tabs of w
-                    if tty of t is "\(escaped)" then
+                    if tty of t is "\(safe)" then
                         set selected tab of w to t
                         set index of w to 1
                         activate
@@ -134,9 +134,11 @@ enum TerminalFocuser {
         return runAppleScript(source)
     }
 
-    private static func escape(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+    /// Keep only characters that are legal in a tty path or iTerm session id.
+    /// This strips quotes, newlines and control characters so a crafted value
+    /// can never break out of the AppleScript string literal.
+    private static func sanitizeForAppleScript(_ value: String) -> String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/:._-")
+        return String(value.unicodeScalars.filter { allowed.contains($0) })
     }
 }

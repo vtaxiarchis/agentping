@@ -22,6 +22,8 @@ enum TranscriptExtractor {
     /// Supports Claude Code (`type: "assistant"`, `message.content[]`) and
     /// Copilot CLI (`type: "assistant.message"`, `data.content`).
     static func lastAnswerText(from path: String) -> String? {
+        guard isAllowedTranscriptPath(path) else { return nil }
+
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
 
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
@@ -48,6 +50,16 @@ enum TranscriptExtractor {
             }
         }
         return last.isEmpty ? nil : last
+    }
+
+    /// Only allow reading transcripts that look like Claude Code or Copilot CLI
+    /// files, and resolve symlinks so a crafted path can't point elsewhere.
+    private static func isAllowedTranscriptPath(_ path: String) -> Bool {
+        let expanded = (path as NSString).expandingTildeInPath
+        let resolved = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().path.lowercased()
+        if resolved.contains("/.claude/") || resolved.contains("/.copilot/") { return true }
+        if (resolved as NSString).lastPathComponent == "events.jsonl" { return true }
+        return false
     }
 
     private static func answer(from object: [String: Any]) -> String? {
