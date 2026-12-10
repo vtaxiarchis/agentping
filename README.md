@@ -347,6 +347,20 @@ logic) and the `AgentPing` app (UI + server). Tests target `AgentPingCore`.
 CI runs `swift test` and packages a universal `.app` on every push and PR
 (`.github/workflows/ci.yml`).
 
+### Releasing
+
+Push a `v*` tag and CI builds, tests, and publishes the release automatically
+(`.github/workflows/release.yml`):
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a
+`CODE_SIGN_IDENTITY` repository secret, it's re-signed with a Developer ID and
+hardened runtime instead.
+
 ---
 
 ## Security

@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & publish release
+    runs-on: macos-15
+    env:
+      CODE_SIGN_IDENTITY: ${{ secrets.CODE_SIGN_IDENTITY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Run tests
+        run: swift test
+
+      # build.sh produces a universal (arm64 + x86_64) .app and ad-hoc signs it,
+      # so the release works with no signing secrets at all.
+      - name: Build universal & package .app
+        run: ./scripts/build.sh
+
+      # Optional: if a Developer ID identity secret is set, re-sign with the
+      # hardened runtime. (Notarization can be added here once credentials are
+      # available — see scripts/release.sh.)
+      - name: Sign with Developer ID (optional)
+        if: ${{ env.CODE_SIGN_IDENTITY != '' }}
+        run: |
+          codesign --force --deep --options runtime --timestamp \
+            --sign "$CODE_SIGN_IDENTITY" build/AgentPing.app
+
+      - name: Zip the app
+        run: |
+          cd build
+          zip -r -q AgentPing-macOS-universal.zip AgentPing.app
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA="$(shasum -a 256 build/AgentPing-macOS-universal.zip | awk '{print $1}')"
+          echo "SHA-256: $SHA"
+          gh release create "$GITHUB_REF_NAME" build/AgentPing-macOS-universal.zip \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
