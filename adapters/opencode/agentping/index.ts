@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { appendFile, readFile } from "node:fs/promises"
+import { appendFile, readFile, chmod } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -35,7 +35,9 @@ const lastAnswerBySession = new Map<string, string>()
 
 async function debug(message: string): Promise<void> {
   try {
-    await appendFile(DEBUG_FILE, `${new Date().toISOString()} ${message}\n`)
+    await appendFile(DEBUG_FILE, `${new Date().toISOString()} ${message}\n`, { mode: 0o600 })
+    // The log can contain transcript text; keep it private to this user.
+    await chmod(DEBUG_FILE, 0o600)
   } catch {}
 }
 

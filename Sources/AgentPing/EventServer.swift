@@ -21,6 +21,9 @@ final class EventServer {
     private let queue = DispatchQueue(label: "com.agentping.http")
     private var candidates: [UInt16] = []
     private var starting = false
+    private var connectionCount = 0
+    private let maxConnections = 32
+    private var timeouts: [ObjectIdentifier: DispatchWorkItem] = [:]
 
     private init() {}
 
@@ -49,9 +52,10 @@ final class EventServer {
         let newToken = bytes.map { String(format: "%02x", $0) }.joined()
 
         token = newToken
-        try? FileManager.default.createDirectory(at: Log.directory, withIntermediateDirectories: true)
-        try? newToken.write(to: url, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        Log.ensurePrivateDirectory()
+        try? FileManager.default.removeItem(at: url)
+        FileManager.default.createFile(atPath: url.path, contents: Data(newToken.utf8),
+                                       attributes: [.posixPermissions: 0o600])
         Log.write("auth token generated")
     }
 
@@ -125,8 +129,38 @@ final class EventServer {
     // MARK: - Connections
 
     private func accept(_ connection: NWConnection) {
+        // Cap concurrent connections and time each one out so a slow client
+        // can't tie up the listener (slowloris).
+        if connectionCount >= maxConnections {
+            connection.cancel()
+            return
+        }
+        connectionCount += 1
+        let id = ObjectIdentifier(connection)
+
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.timeouts.removeValue(forKey: id)
+            connection.cancel()
+        }
+        timeouts[id] = timeout
+
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled:
+                self?.timeouts.removeValue(forKey: id)
+                self?.connectionCount = max(0, (self?.connectionCount ?? 1) - 1)
+            default:
+                break
+            }
+        }
+
         connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 5, execute: timeout)
         receive(connection, buffer: Data())
+    }
+
+    private func clearTimeout(for connection: NWConnection) {
+        timeouts.removeValue(forKey: ObjectIdentifier(connection))?.cancel()
     }
 
     private func receive(_ connection: NWConnection, buffer: Data) {
@@ -145,6 +179,7 @@ final class EventServer {
             }
 
             if isComplete || error != nil || accumulated.count > 1_000_000 {
+                self.clearTimeout(for: connection)
                 self.reply(connection, status: "400 Bad Request", json: #"{"ok":false,"error":"bad request"}"#)
                 return
             }
@@ -154,6 +189,8 @@ final class EventServer {
     }
 
     private func handle(_ connection: NWConnection, request: HTTPRequest) {
+        clearTimeout(for: connection)
+
         // /health is a public liveness probe; everything else is authenticated.
         if request.path == "/health" {
             reply(connection, status: "200 OK", json: #"{"ok":true}"#)
@@ -192,15 +229,42 @@ final class EventServer {
         }
     }
 
-    /// Reject anything with a browser Origin/Referer (blocks cross-site
-    /// requests to localhost) and require the shared token header.
+    /// Reject browser-originated requests (Origin/Referer), requests that
+    /// didn't target loopback (Host), and anything without the shared token.
     private func isAuthorized(_ request: HTTPRequest) -> Bool {
         if let origin = request.headers["origin"], !origin.isEmpty { return false }
         if let referer = request.headers["referer"], !referer.isEmpty { return false }
+        if let host = request.headers["host"], !isLoopbackHost(host) { return false }
 
         // Fail closed: if the token is somehow missing, reject everything.
         guard !token.isEmpty else { return false }
-        return request.headers["x-agentping-token"] == token
+        guard let provided = request.headers["x-agentping-token"] else { return false }
+        return constantTimeEqual(provided, token)
+    }
+
+    /// Accept only 127.0.0.1 / localhost / ::1 (with or without a port), so a
+    /// DNS-rebinding request targeting attacker.com can't reach the listener.
+    private func isLoopbackHost(_ raw: String) -> Bool {
+        let value = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        var name = value
+        if name.hasPrefix("[") {
+            if let end = name.firstIndex(of: "]") {
+                name = String(name[name.index(after: name.startIndex)..<end])
+            }
+        } else if name.filter({ $0 == ":" }).count == 1, let colon = name.firstIndex(of: ":") {
+            name = String(name[..<colon])
+        }
+        return name == "127.0.0.1" || name == "localhost" || name == "::1"
+    }
+
+    /// Constant-time comparison so token timing can't be probed.
+    private func constantTimeEqual(_ a: String, _ b: String) -> Bool {
+        let aBytes = Array(a.utf8)
+        let bBytes = Array(b.utf8)
+        guard aBytes.count == bBytes.count else { return false }
+        var result: UInt8 = 0
+        for i in 0..<aBytes.count { result |= aBytes[i] ^ bBytes[i] }
+        return result == 0
     }
 
     private func reply(_ connection: NWConnection, status: String, json: String) {

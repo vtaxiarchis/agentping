@@ -506,10 +506,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func writePortFile(_ port: UInt16) {
-        let directory = Log.directory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? "\(port)\n".write(to: directory.appendingPathComponent("port"),
-                               atomically: true,
-                               encoding: .utf8)
+        Log.ensurePrivateDirectory()
+        let url = Log.directory.appendingPathComponent("port")
+        try? FileManager.default.removeItem(at: url)
+        FileManager.default.createFile(atPath: url.path, contents: Data("\(port)\n".utf8),
+                                       attributes: [.posixPermissions: 0o600])
     }
 }

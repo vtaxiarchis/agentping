@@ -55,6 +55,6 @@ curl -sS -m 1 --connect-timeout 0.4 \
     -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
     -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
     -H "X-AgentPing-TTY: $TTY_VALUE" \
-    --data-binary "$MESSAGE" >/dev/null 2>&1 || true
+    --data-raw "$MESSAGE" >/dev/null 2>&1 || true
 
 exit 0

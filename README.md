@@ -326,9 +326,11 @@ CI runs `swift test` and packages a universal `.app` on every push and PR
 ## Security
 
 The listener binds to `127.0.0.1` only, is authenticated with a per-install
-random token (`~/.agentping/token`, mode `0600`), and rejects browser-originated
-requests. Hook payloads and transcripts are treated as display text, never
-executed. No data leaves the machine, and the app has no third-party
+random token (`~/.agentping/token`, mode `0600`), rejects browser-originated
+requests (Origin/Referer) and non-loopback `Host` headers, and compares the
+token in constant time. Hook payloads and transcripts are treated as display
+text, never executed. Logs and the `~/.agentping` directory are private to your
+user (`0600`/`0700`). No data leaves the machine, and the app has no third-party
 dependencies.
 
 Trust model: the token blocks remote hosts, other users, and web pages. A

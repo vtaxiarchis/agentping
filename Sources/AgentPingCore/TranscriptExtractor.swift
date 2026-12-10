@@ -53,12 +53,16 @@ public enum TranscriptExtractor {
     }
 
     /// Only allow reading transcripts that look like Claude Code or Copilot CLI
-    /// files, and resolve symlinks so a crafted path can't point elsewhere.
+    /// files, resolve `..`/symlinks so a crafted path can't escape, and match on
+    /// whole path components (a `.claude`/`.copilot` directory, or an
+    /// `events.jsonl` file) rather than substrings.
     private static func isAllowedTranscriptPath(_ path: String) -> Bool {
         let expanded = (path as NSString).expandingTildeInPath
-        let resolved = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().path.lowercased()
-        if resolved.contains("/.claude/") || resolved.contains("/.copilot/") { return true }
-        if (resolved as NSString).lastPathComponent == "events.jsonl" { return true }
+        let standardized = URL(fileURLWithPath: expanded).standardizedFileURL
+        let resolved = standardized.resolvingSymlinksInPath().path.lowercased()
+        let components = resolved.split(separator: "/").map(String.init)
+        if components.contains(".claude") || components.contains(".copilot") { return true }
+        if components.last == "events.jsonl" { return true }
         return false
     }
 
