@@ -147,4 +147,22 @@ final class Settings {
         }
         return minutes >= dndStartMinutes || minutes < dndEndMinutes // wraps midnight
     }
+
+    // MARK: - Update checking
+
+    var autoCheckForUpdates: Bool {
+        get { defaults.object(forKey: "autoCheckForUpdates") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "autoCheckForUpdates"); onChange?() }
+    }
+
+    var lastUpdateCheck: Date? {
+        get { defaults.object(forKey: "lastUpdateCheck") as? Date }
+        set { defaults.set(newValue, forKey: "lastUpdateCheck") }
+    }
+
+    /// Version string of the last update we already announced, so we don't nag.
+    var lastNotifiedVersion: String? {
+        get { defaults.string(forKey: "lastNotifiedVersion") }
+        set { defaults.set(newValue, forKey: "lastNotifiedVersion") }
+    }
 }

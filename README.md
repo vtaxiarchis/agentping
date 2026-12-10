@@ -226,7 +226,7 @@ Click the menu bar icon to:
 - **Idle Icon** (AgentPing / Terminal / Bolt / Radiowaves / Bell / Eye / Waveform)
 - **Answer Preview** (First line / Summary)
 - **Setup Instructions…** (a copy-paste guide)
-- **Check for Updates…** (compares against the latest GitHub release)
+- **Check for Updates…** (manual) · **Check for Updates Automatically** (daily on launch)
 
 Settings are stored in `UserDefaults` (`com.agentping.app`).
 
@@ -295,8 +295,10 @@ The current port is written to `~/.agentping/port`; the app tries ports
 
 **Privacy.** No telemetry. Hook payloads and transcripts are treated as display
 text, never executed. The only network calls are Apple's sentence-embedding
-model (one-time, on demand) and a user-initiated **Check for Updates** query to
-the GitHub Releases API (a plain `GET`, no data sent).
+model (one-time, on demand) and an update check against the GitHub Releases API
+(a plain `GET`, no data sent) — manually via **Check for Updates…**, or once a
+day on launch when **Check for Updates Automatically** is enabled (turn it off
+in the menu if you prefer).
 
 ---
 

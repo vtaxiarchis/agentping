@@ -58,6 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 AlertCenter.shared.testAlert()
             }
         }
+
+        // Silently check for updates a moment after launch (throttled daily).
+        if Settings.shared.autoCheckForUpdates {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.performAutomaticUpdateCheck()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -75,6 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
+        if let update = info["updateUrl"] as? String, let url = URL(string: update) {
+            NSWorkspace.shared.open(url)
+            completionHandler()
+            return
+        }
         if let source = info["source"] as? String {
             var alert = PendingAlert(kind: .info, source: source, title: "", message: "")
             alert.bundleID = (info["bundleID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -312,7 +324,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         addItem(menu, listening > 0 ? "Listening on 127.0.0.1:\(listening)" : "Listener not running",
                 nil, enabled: false)
         addItem(menu, "Setup Instructions…", #selector(showSetup))
+
+        if let release = UpdateChecker.availableRelease {
+            addItem(menu, "Update Available — \(release.tagName)", #selector(openUpdate))
+        }
         addItem(menu, "Check for Updates…", #selector(checkForUpdates))
+        addItem(menu, "Check for Updates Automatically", #selector(toggleAutoUpdate),
+                enabled: true, state: Settings.shared.autoCheckForUpdates)
 
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit AgentPing", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -501,7 +519,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             DispatchQueue.main.async {
                 switch result {
                 case .success(let release):
-                    if UpdateChecker.isNewer(release.tagName, than: UpdateChecker.currentVersion()) {
+                    let newer = UpdateChecker.applyLatest(release)
+                    self.refreshUI()
+                    if newer {
                         self.presentUpdate(release)
                     } else {
                         self.presentUpToDate()
@@ -511,6 +531,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
             }
         }
+    }
+
+    @objc private func openUpdate() {
+        if let url = URL(string: UpdateChecker.availableRelease?.htmlUrl ?? "") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func toggleAutoUpdate() {
+        Settings.shared.autoCheckForUpdates.toggle()
+        if Settings.shared.autoCheckForUpdates {
+            performAutomaticUpdateCheck()
+        }
+        refreshUI()
+    }
+
+    /// Quiet daily update check on launch. Surfacing is non-intrusive: a menu
+    /// item plus a single native notification per new version.
+    private func performAutomaticUpdateCheck() {
+        guard Settings.shared.autoCheckForUpdates else { return }
+        let now = Date()
+        if let last = Settings.shared.lastUpdateCheck, now.timeIntervalSince(last) < 86_400 {
+            return
+        }
+        Settings.shared.lastUpdateCheck = now
+        UpdateChecker.check { [weak self] result in
+            DispatchQueue.main.async {
+                guard case .success(let release) = result else { return }
+                if UpdateChecker.applyLatest(release) {
+                    self?.refreshUI()
+                    self?.notifyUpdate(release)
+                }
+            }
+        }
+    }
+
+    private func notifyUpdate(_ release: UpdateChecker.Release) {
+        guard Settings.shared.lastNotifiedVersion != release.tagName else { return }
+        Settings.shared.lastNotifiedVersion = release.tagName
+
+        let content = UNMutableNotificationContent()
+        content.title = "AgentPing update available"
+        content.body = "Version \(release.tagName) is ready — click to download."
+        content.sound = .default
+        content.userInfo = ["updateUrl": release.htmlUrl]
+        let request = UNNotificationRequest(identifier: "agentping-update-\(release.tagName)",
+                                            content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
     }
 
     private func presentUpdate(_ release: UpdateChecker.Release) {

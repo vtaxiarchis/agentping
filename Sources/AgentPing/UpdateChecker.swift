@@ -20,6 +20,9 @@ enum UpdateChecker {
 
     static let repo = "vtaxiarchis/AgentPing"
 
+    /// The newest release that is newer than the running version, once known.
+    static private(set) var availableRelease: Release?
+
     static func currentVersion() -> String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
@@ -46,6 +49,13 @@ enum UpdateChecker {
             }
             completion(.success(release))
         }.resume()
+    }
+
+    /// Records whether `release` is newer than the running version.
+    static func applyLatest(_ release: Release) -> Bool {
+        let newer = isNewer(release.tagName, than: currentVersion())
+        availableRelease = newer ? release : nil
+        return newer
     }
 
     /// True when `candidate` is a strictly higher semantic version than `current`.
