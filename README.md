@@ -226,6 +226,7 @@ Click the menu bar icon to:
 - **Idle Icon** (AgentPing / Terminal / Bolt / Radiowaves / Bell / Eye / Waveform)
 - **Answer Preview** (First line / Summary)
 - **Setup Instructions…** (a copy-paste guide)
+- **Check for Updates…** (compares against the latest GitHub release)
 
 Settings are stored in `UserDefaults` (`com.agentping.app`).
 
@@ -292,10 +293,10 @@ pages. The hooks and `agentping` CLI read the token automatically.
 The current port is written to `~/.agentping/port`; the app tries ports
 `45731`–`45740`.
 
-**Privacy.** No telemetry, no outbound data. Hook payloads and transcripts are
-treated as display text, never executed. The only network call is Apple's
-sentence-embedding model (one-time, on demand). See the note in
-[Security](#security) for the trust model.
+**Privacy.** No telemetry. Hook payloads and transcripts are treated as display
+text, never executed. The only network calls are Apple's sentence-embedding
+model (one-time, on demand) and a user-initiated **Check for Updates** query to
+the GitHub Releases API (a plain `GET`, no data sent).
 
 ---
 
@@ -352,8 +353,8 @@ requests (Origin/Referer) and non-loopback `Host` headers, and compares the
 token in constant time. Hooks also check the app is still running (a PID guard)
 before sending the token, so a stale port file after a crash can't leak it. Hook
 payloads and transcripts are treated as display text, never executed. Logs and
-the `~/.agentping` directory are private to your user (`0600`/`0700`). No data
-leaves the machine, and the app has no third-party dependencies.
+the `~/.agentping` directory are private to your user (`0600`/`0700`). No user
+data leaves the machine, and the app has no third-party dependencies.
 
 Trust model: the token blocks remote hosts, other users, and web pages. A
 process already running *as your user* could read the token file, but it could

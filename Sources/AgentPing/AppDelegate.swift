@@ -312,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         addItem(menu, listening > 0 ? "Listening on 127.0.0.1:\(listening)" : "Listener not running",
                 nil, enabled: false)
         addItem(menu, "Setup Instructions…", #selector(showSetup))
+        addItem(menu, "Check for Updates…", #selector(checkForUpdates))
 
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit AgentPing", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -494,6 +495,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     // MARK: - Helpers
+
+    @objc private func checkForUpdates() {
+        UpdateChecker.check { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let release):
+                    if UpdateChecker.isNewer(release.tagName, than: UpdateChecker.currentVersion()) {
+                        self.presentUpdate(release)
+                    } else {
+                        self.presentUpToDate()
+                    }
+                case .failure:
+                    self.presentUpdateError()
+                }
+            }
+        }
+    }
+
+    private func presentUpdate(_ release: UpdateChecker.Release) {
+        let notes = release.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preview = notes.count > 600 ? String(notes.prefix(600)) + "…" : notes
+        let alert = NSAlert()
+        alert.messageText = "Update available"
+        alert.informativeText = "AgentPing \(release.tagName) is available — you have \(UpdateChecker.currentVersion()).\n\n\(preview)"
+        alert.addButton(withTitle: "Download")
+        alert.addButton(withTitle: "Later")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: release.htmlUrl) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func presentUpToDate() {
+        let alert = NSAlert()
+        alert.messageText = "You're up to date"
+        alert.informativeText = "AgentPing \(UpdateChecker.currentVersion()) is the latest release."
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    private func presentUpdateError() {
+        let alert = NSAlert()
+        alert.messageText = "Couldn't check for updates"
+        alert.informativeText = "Make sure you're online, or visit https://github.com/vtaxiarchis/AgentPing/releases"
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
 
     private func observeActivations() {
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
