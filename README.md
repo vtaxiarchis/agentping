@@ -48,8 +48,9 @@ that tell it when something needs your attention.
 - **Your choice of notification** — a native **Notification Center** alert
   (default), the richer **Floating banner**, or **Both**. Click either one to
   focus the terminal.
-- **Only when the terminal isn't focused** for permission/question prompts —
-  they're already on your screen. "Finished" notifications always fire.
+- **Only when the terminal tab isn't focused** for permission/question prompts —
+  it detects the exact tab (Terminal/iTerm2), so a prompt in a background tab
+  still fires while one on screen doesn't. "Finished" notifications always fire.
 - **Quotes the answer** — the first line, or an offline extractive summary
   (choose in the menu).
 - **Menu bar** shows the waiting CLI's logo with a count, or your chosen idle
@@ -78,13 +79,35 @@ that tell it when something needs your attention.
 
 ## Quick start
 
+**Homebrew** (installs the app):
+
+```bash
+brew tap vtaxiarchis/homebrew-agentping
+brew install --cask agentping
+```
+
+or **download the app** from the
+[latest release](https://github.com/vtaxiarchis/AgentPing/releases/latest), unzip
+it, and move `AgentPing.app` into `~/Applications`.
+
+or **build from source** (builds + installs the app *and* the hooks):
+
 ```bash
 git clone https://github.com/vtaxiarchis/AgentPing.git
 cd AgentPing
 ./scripts/install.sh
 ```
 
-That's it. The installer:
+The app only listens; your agents won't reach it until the hooks are in place.
+If you installed via Homebrew or a downloaded build, add them with:
+
+```bash
+cd path/to/AgentPing && ./scripts/install-hooks.sh
+```
+
+The hooks live under `~/.claude`, `~/.copilot`, and `~/.config/opencode`.
+
+`./scripts/install.sh` does all of that in one go:
 
 1. Builds the app and copies it to `~/Applications/AgentPing.app`.
 2. Installs the hooks for every CLI it finds (Claude Code, Copilot CLI, OpenCode).
@@ -92,10 +115,8 @@ That's it. The installer:
 
 Restart any already-open CLI sessions so they pick up the hooks.
 
-> **Downloading a build instead?** CI packages the `.app` as an artifact
-> (`AgentPing-macOS-universal.zip`, Intel + Apple Silicon, ad-hoc signed).
-> Unzip, move to `~/Applications`, then right-click → **Open** the first time
-> (Gatekeeper — it's not notarized). Building from source is the smoothest path.
+> The app is ad-hoc signed, so Gatekeeper prompts the first time you open it —
+> right-click → **Open**. (Developer ID notarization is on the roadmap.)
 
 ---
 
@@ -328,10 +349,11 @@ CI runs `swift test` and packages a universal `.app` on every push and PR
 The listener binds to `127.0.0.1` only, is authenticated with a per-install
 random token (`~/.agentping/token`, mode `0600`), rejects browser-originated
 requests (Origin/Referer) and non-loopback `Host` headers, and compares the
-token in constant time. Hook payloads and transcripts are treated as display
-text, never executed. Logs and the `~/.agentping` directory are private to your
-user (`0600`/`0700`). No data leaves the machine, and the app has no third-party
-dependencies.
+token in constant time. Hooks also check the app is still running (a PID guard)
+before sending the token, so a stale port file after a crash can't leak it. Hook
+payloads and transcripts are treated as display text, never executed. Logs and
+the `~/.agentping` directory are private to your user (`0600`/`0700`). No data
+leaves the machine, and the app has no third-party dependencies.
 
 Trust model: the token blocks remote hosts, other users, and web pages. A
 process already running *as your user* could read the token file, but it could
