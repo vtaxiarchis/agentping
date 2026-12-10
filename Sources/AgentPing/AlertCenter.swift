@@ -256,7 +256,9 @@ final class AlertCenter {
             case .idle, .info: name = "Pop"
             }
         case .uniform:
-            name = "Glass"
+            // Banner mode has no native notification to carry the system
+            // default sound, so play the default alert sound ("Basso") directly.
+            name = "Basso"
         }
         if let sound = NSSound(named: NSSound.Name(name)) {
             sound.play()
