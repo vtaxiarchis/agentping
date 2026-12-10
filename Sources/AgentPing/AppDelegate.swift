@@ -242,6 +242,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.addItem(.separator())
         addItem(menu, "Play Sound", #selector(toggleSound), enabled: true,
                 state: Settings.shared.soundEnabled)
+
+        let soundItem = NSMenuItem(title: "Alert Sound", action: nil, keyEquivalent: "")
+        let soundMenu = NSMenu()
+        for mode in SoundMode.allCases {
+            let item = NSMenuItem(title: mode.rawValue,
+                                  action: #selector(setSoundMode(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = Settings.shared.soundMode == mode ? .on : .off
+            soundMenu.addItem(item)
+        }
+        soundItem.submenu = soundMenu
+        menu.addItem(soundItem)
+
         addItem(menu, "Only Alert When Terminal Isn't Focused", #selector(toggleOnlyUnfocused),
                 enabled: true, state: Settings.shared.onlyWhenUnfocused)
         addItem(menu, "Do Not Disturb (22:00–07:00)", #selector(toggleDND),
@@ -398,6 +413,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func toggleSound() {
         Settings.shared.soundEnabled.toggle()
+        refreshUI()
+    }
+
+    @objc private func setSoundMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let mode = SoundMode(rawValue: raw) else { return }
+        Settings.shared.soundMode = mode
         refreshUI()
     }
 

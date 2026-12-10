@@ -217,6 +217,7 @@ Click the menu bar icon to:
 - **Clear All**
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
 - **Play Sound**
+- **Alert Sound** (Distinct per kind / Same for all)
 - **Only Alert When Terminal Isn't Focused**
 - **Notification Style** (Floating banner / Notification Center / Both)
 - **Do Not Disturb** (quiet hours) · **Snooze 1 hour**

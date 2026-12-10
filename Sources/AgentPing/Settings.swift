@@ -7,6 +7,11 @@ enum NotificationStyle: String, CaseIterable {
     case both = "Both"
 }
 
+enum SoundMode: String, CaseIterable {
+    case distinct = "Distinct per kind"
+    case uniform = "Same for all"
+}
+
 enum IdleIcon: String, CaseIterable {
     case agentping = "AgentPing"
     case terminal = "Terminal"
@@ -53,6 +58,17 @@ final class Settings {
     var soundEnabled: Bool {
         get { defaults.object(forKey: "soundEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "soundEnabled"); onChange?() }
+    }
+
+    var soundMode: SoundMode {
+        get {
+            if let raw = defaults.object(forKey: "soundMode") as? String,
+               let mode = SoundMode(rawValue: raw) {
+                return mode
+            }
+            return .distinct
+        }
+        set { defaults.set(newValue.rawValue, forKey: "soundMode"); onChange?() }
     }
 
     var onlyWhenUnfocused: Bool {

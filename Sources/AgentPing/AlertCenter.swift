@@ -241,11 +241,16 @@ final class AlertCenter {
 
     private func playSound(for kind: AlertKind) {
         let name: String
-        switch kind {
-        case .permission: name = "Sosumi"
-        case .question: name = "Ping"
-        case .done: name = "Glass"
-        case .idle, .info: name = "Pop"
+        switch Settings.shared.soundMode {
+        case .distinct:
+            switch kind {
+            case .permission: name = "Sosumi"
+            case .question: name = "Ping"
+            case .done: name = "Glass"
+            case .idle, .info: name = "Pop"
+            }
+        case .uniform:
+            name = "Glass"
         }
         if let sound = NSSound(named: NSSound.Name(name)) {
             sound.play()
