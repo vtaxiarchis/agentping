@@ -214,6 +214,7 @@ cp adapters/opencode/agentping/index.ts ~/.config/opencode/plugins/agentping/
 Click the menu bar icon to:
 
 - See pending alerts (click one to focus its terminal)
+- **Settings…** — open a window with every preference, grouped
 - **Clear All**
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
 - **Play Sound**

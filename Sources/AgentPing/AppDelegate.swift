@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var activationObserver: NSObjectProtocol?
     private var countDot: NSView?
     private var setupWindow: NSWindow?
+    private var settingsWindow: NSWindow?
 
     /// Shift the status icon up (positive) by a few points to fine-tune
     /// vertical alignment in the menu bar. 0 = perfectly centred.
@@ -236,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
 
         menu.addItem(.separator())
+        addItem(menu, "Settings…", #selector(showSettings))
         addItem(menu, "Clear All", #selector(clearAll), enabled: !alerts.isEmpty)
         addItem(menu, "Test Alert", #selector(testAlert))
 
@@ -504,6 +506,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             alert.runModal()
         }
         refreshUI()
+    }
+
+    @objc private func showSettings() {
+        if let window = settingsWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let hosting = NSHostingView(rootView: SettingsView())
+        hosting.frame = NSRect(x: 0, y: 0, width: 460, height: 640)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "AgentPing Settings"
+        window.contentView = hosting
+        window.isReleasedWhenClosed = false
+        window.center()
+        settingsWindow = window
+
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     @objc private func showSetup() {
