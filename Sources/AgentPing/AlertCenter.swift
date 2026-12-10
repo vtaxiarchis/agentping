@@ -111,20 +111,25 @@ final class AlertCenter {
         if silent {
             Log.write("stored silently: \(alert.kind.rawValue) from \(alert.source)")
         } else {
-            // The distinct per-kind sound is always played by the app itself
-            // (NSSound can address the system sounds reliably); the native
-            // notification is posted silently so we never double-play.
+            // Distinct per-kind sounds are played by the app (NSSound addresses
+            // the system sounds reliably); in uniform mode the native
+            // notification's own system-default sound takes over, so we skip
+            // the app sound to avoid a double play.
             switch settings.notificationStyle {
             case .banner:
                 banner.show(alert, seconds: settings.bannerSeconds)
                 if settings.soundEnabled { playSound(for: alert.kind) }
             case .system:
                 postSystemNotification(alert)
-                if settings.soundEnabled { playSound(for: alert.kind) }
+                if settings.soundEnabled && settings.soundMode == .distinct {
+                    playSound(for: alert.kind)
+                }
             case .both:
                 banner.show(alert, seconds: settings.bannerSeconds)
                 postSystemNotification(alert)
-                if settings.soundEnabled { playSound(for: alert.kind) }
+                if settings.soundEnabled && settings.soundMode == .distinct {
+                    playSound(for: alert.kind)
+                }
             }
         }
 
@@ -136,9 +141,10 @@ final class AlertCenter {
         let content = UNMutableNotificationContent()
         content.title = "\(alert.source) — \(alert.title)"
         content.body = alert.message
-        // The app plays the distinct per-kind sound itself (see ingest), so the
-        // notification is posted silently to avoid the uniform default beep.
-        content.sound = nil
+        // Distinct mode: the app plays the per-kind sound itself, so post the
+        // notification silently. Uniform mode: let the notification play the
+        // system default sound, matching the original single-sound behaviour.
+        content.sound = (settings.soundEnabled && settings.soundMode == .uniform) ? .default : nil
         content.userInfo = [
             "source": alert.source,
             "bundleID": alert.bundleID ?? "",
