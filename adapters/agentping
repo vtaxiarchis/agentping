@@ -39,6 +39,12 @@ PORT="$(tr -dc '0-9' < "$STATE_DIR/port" 2>/dev/null || true)"
 
 TOKEN="$(tr -d '[:space:]' < "$STATE_DIR/token" 2>/dev/null || true)"
 
+# Don't send the token to a possibly-stale port if AgentPing isn't running.
+PID="$(tr -dc '0-9' < "$STATE_DIR/pid" 2>/dev/null || true)"
+if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+    exit 0
+fi
+
 TTY_VALUE="$(tty 2>/dev/null || true)"
 case "$TTY_VALUE" in
     /dev/*) ;;

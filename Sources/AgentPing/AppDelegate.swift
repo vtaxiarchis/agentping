@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         observeActivations()
         refreshUI()
+        writePidFile()
         Log.write("AgentPing launched")
 
         UNUserNotificationCenter.current().delegate = self
@@ -64,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
         try? FileManager.default.removeItem(at: Log.directory.appendingPathComponent("port"))
+        try? FileManager.default.removeItem(at: Log.directory.appendingPathComponent("pid"))
         EventServer.shared.stop()
         Log.write("AgentPing terminated")
     }
@@ -510,6 +512,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let url = Log.directory.appendingPathComponent("port")
         try? FileManager.default.removeItem(at: url)
         FileManager.default.createFile(atPath: url.path, contents: Data("\(port)\n".utf8),
+                                       attributes: [.posixPermissions: 0o600])
+    }
+
+    /// Write our PID so hooks can skip posting when the app has crashed and the
+    /// port file is stale (which would otherwise leak the token to whoever
+    /// happens to be listening on that port).
+    private func writePidFile() {
+        Log.ensurePrivateDirectory()
+        let url = Log.directory.appendingPathComponent("pid")
+        try? FileManager.default.removeItem(at: url)
+        FileManager.default.createFile(atPath: url.path,
+                                       contents: Data("\(ProcessInfo.processInfo.processIdentifier)\n".utf8),
                                        attributes: [.posixPermissions: 0o600])
     }
 }

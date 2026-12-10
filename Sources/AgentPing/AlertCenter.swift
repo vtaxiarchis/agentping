@@ -40,17 +40,26 @@ final class AlertCenter {
         let bundleID = payload.bundleID
             ?? TerminalFocuser.inferBundleID(termProgram: payload.termProgram, explicit: nil)
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let terminalIsFocused = bundleID != nil
+        let appIsFocused = bundleID != nil
             && frontmost?.caseInsensitiveCompare(bundleID!) == .orderedSame
 
-        // While the terminal is frontmost, suppress only actionable prompts
-        // (permission/question) — they're already on screen. "Finished" and
-        // other notifications still fire, so you always know when a prompt
-        // completes. Muted sources and Do Not Disturb silence everything.
+        // While the *specific* tab that produced this prompt is on screen,
+        // suppress actionable prompts (permission/question) — they're already
+        // visible. Fall back to whole-app detection when the terminal can't
+        // report per-tab focus. "Finished" and other notifications still fire,
+        // and muted sources / Do Not Disturb silence everything.
+        let tabIsFocused = appIsFocused
+            ? (TerminalFocuser.isFocusedTab(
+                bundleID: bundleID,
+                termProgram: payload.termProgram,
+                tty: payload.tty,
+                itermSessionID: payload.itermSessionID) ?? true)
+            : false
+
         let quiet = settings.isSourceMuted(payload.source) || settings.isSilenced()
         let silent = !force
             && (quiet
-                || (settings.onlyWhenUnfocused && terminalIsFocused && payload.kind.isActionable))
+                || (settings.onlyWhenUnfocused && tabIsFocused && payload.kind.isActionable))
 
         let title = payload.title.isEmpty ? payload.kind.title : payload.title
         var message = payload.message.isEmpty ? title : payload.message

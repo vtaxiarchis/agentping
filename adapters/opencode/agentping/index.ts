@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 const PORT_FILE = join(homedir(), ".agentping", "port")
 const TOKEN_FILE = join(homedir(), ".agentping", "token")
+const PID_FILE = join(homedir(), ".agentping", "pid")
 const DEBUG_FILE = join(homedir(), ".agentping", "opencode-plugin.log")
 const FALLBACK_PORT = 45731
 
@@ -58,6 +59,25 @@ async function resolveToken(): Promise<string> {
   }
 }
 
+// If AgentPing crashed and left a stale port file, don't hand the token to
+// whatever process now owns that port. Skip when the app isn't running.
+async function isAgentPingAlive(): Promise<boolean> {
+  try {
+    const raw = (await readFile(PID_FILE, "utf8")).trim()
+    const pid = Number.parseInt(raw, 10)
+    if (!Number.isFinite(pid) || pid <= 0) return true // no pid file -> assume alive
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (err: any) {
+      if (err?.code === "ESRCH") return false
+      return true // EPERM (not ours) or other -> don't block
+    }
+  } catch {
+    return true
+  }
+}
+
 function terminalInfo(): Payload {
   return {
     termProgram: process.env.TERM_PROGRAM,
@@ -69,6 +89,7 @@ function terminalInfo(): Payload {
 
 async function notify(payload: Payload): Promise<void> {
   try {
+    if (!(await isAgentPingAlive())) return
     const port = await resolvePort()
     const token = await resolveToken()
     await fetch(`http://127.0.0.1:${port}/notify`, {

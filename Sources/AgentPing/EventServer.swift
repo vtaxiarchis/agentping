@@ -173,9 +173,16 @@ final class EventServer {
             var accumulated = buffer
             if let data { accumulated.append(data) }
 
-            if let request = HTTPRequest.parse(accumulated) {
+            switch HTTPRequest.parse(accumulated) {
+            case .request(let request):
                 self.handle(connection, request: request)
                 return
+            case .rejected:
+                self.clearTimeout(for: connection)
+                self.reply(connection, status: "400 Bad Request", json: #"{"ok":false,"error":"bad request"}"#)
+                return
+            case .incomplete:
+                break
             }
 
             if isComplete || error != nil || accumulated.count > 1_000_000 {
@@ -294,39 +301,52 @@ final class EventServer {
 
 // MARK: - Request parsing
 
+enum HTTPParseResult {
+    case incomplete
+    case request(HTTPRequest)
+    case rejected
+}
+
 struct HTTPRequest {
     let method: String
     let path: String
     let headers: [String: String]
     let body: Data
 
-    static func parse(_ buffer: Data) -> HTTPRequest? {
-        guard let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+    static func parse(_ buffer: Data) -> HTTPParseResult {
+        guard let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) else { return .incomplete }
         let headerData = Data(buffer[buffer.startIndex..<headerRange.lowerBound])
-        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
+        guard let headerText = String(data: headerData, encoding: .utf8) else { return .rejected }
 
         var lines = headerText.components(separatedBy: "\r\n")
-        guard let requestLine = lines.first else { return nil }
+        guard let requestLine = lines.first else { return .rejected }
         lines.removeFirst()
 
         let parts = requestLine.split(separator: " ", omittingEmptySubsequences: true)
-        guard parts.count >= 2 else { return nil }
+        guard parts.count >= 2 else { return .rejected }
         let method = String(parts[0])
         let path = String(parts[1].split(separator: "?").first ?? parts[1])
 
+        // Reject duplicate security-relevant headers (request smuggling / auth
+        // ambiguity) rather than silently keeping the last value.
+        var seen = Set<String>()
         var headers: [String: String] = [:]
         for line in lines {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let name = line[line.startIndex..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if ["content-length", "host", "x-agentping-token"].contains(name) {
+                if seen.contains(name) { return .rejected }
+                seen.insert(name)
+            }
             headers[name] = value
         }
 
         let contentLength = Int(headers["content-length"] ?? "") ?? 0
         let bodyStart = headerRange.upperBound
-        guard buffer.count - bodyStart >= contentLength else { return nil }
+        guard buffer.count - bodyStart >= contentLength else { return .incomplete }
         let body = Data(buffer[bodyStart..<(bodyStart + contentLength)])
 
-        return HTTPRequest(method: method, path: path, headers: headers, body: body)
+        return .request(HTTPRequest(method: method, path: path, headers: headers, body: body))
     }
 }

@@ -92,6 +92,57 @@ enum TerminalFocuser {
         return result.booleanValue
     }
 
+    private static func runAppleScriptString(_ source: String) -> String? {
+        var error: NSDictionary?
+        guard let script = NSAppleScript(source: source) else { return nil }
+        let result = script.executeAndReturnError(&error)
+        if let error {
+            Log.write("AppleScript failed: \(error)")
+            return nil
+        }
+        return result.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whether the exact tab/session that produced an alert is the one on screen
+    /// right now. Returns nil when the terminal type can't report per-tab focus
+    /// (caller falls back to whole-app detection). Requires macOS Automation
+    /// permission; without it this returns nil and degrades gracefully.
+    static func isFocusedTab(bundleID: String?, termProgram: String?, tty: String?, itermSessionID: String?) -> Bool? {
+        let id = bundleID ?? inferBundleID(termProgram: termProgram, explicit: nil)
+        switch id {
+        case "com.apple.Terminal":
+            guard let tty, !tty.isEmpty else { return nil }
+            guard let current = currentTerminalTTY() else { return nil }
+            return current == tty
+        case "com.googlecode.iterm2":
+            guard let itermSessionID, !itermSessionID.isEmpty else { return nil }
+            guard let current = currentITermSessionID() else { return nil }
+            return current == itermSessionID
+        default:
+            return nil
+        }
+    }
+
+    private static func currentTerminalTTY() -> String? {
+        runAppleScriptString("""
+        tell application "Terminal"
+            if (count of windows) > 0 then
+                return tty of selected tab of front window
+            end if
+        end tell
+        """)
+    }
+
+    private static func currentITermSessionID() -> String? {
+        runAppleScriptString("""
+        tell application "iTerm2"
+            if (count of windows) > 0 then
+                return unique ID of current session of current window
+            end if
+        end tell
+        """)
+    }
+
     private static func selectITermSession(_ sessionID: String) -> Bool {
         let safe = sanitizeForAppleScript(sessionID)
         let source = """
