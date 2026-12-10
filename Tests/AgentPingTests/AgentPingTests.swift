@@ -103,4 +103,33 @@ final class AgentPingTests: XCTestCase {
         XCTAssertNil(TranscriptExtractor.lastAnswerText(from: "/etc/passwd"))
         XCTAssertNil(TranscriptExtractor.lastAnswerText(from: "/Users/nobody/.ssh/id_rsa"))
     }
+
+    // MARK: - Version comparison
+
+    func testVersionIsNewer() {
+        // Simple bumps.
+        XCTAssertTrue(Version.isNewer("1.0.1", than: "1.0.0"))
+        XCTAssertTrue(Version.isNewer("1.1.0", than: "1.0.0"))
+        XCTAssertTrue(Version.isNewer("2.0.0", than: "1.9.9"))
+        // Leading "v"/"V" tags.
+        XCTAssertTrue(Version.isNewer("v1.1.0", than: "1.0.0"))
+        XCTAssertTrue(Version.isNewer("V1.1.0", than: "v1.0.0"))
+        // Multi-digit segments.
+        XCTAssertTrue(Version.isNewer("1.0.10", than: "1.0.9"))
+    }
+
+    func testVersionNotNewer() {
+        XCTAssertFalse(Version.isNewer("1.0.0", than: "1.0.0"))
+        XCTAssertFalse(Version.isNewer("v1.0.0", than: "1.0.0"))
+        XCTAssertFalse(Version.isNewer("0.9.9", than: "1.0.0"))
+        XCTAssertFalse(Version.isNewer("1.0.0", than: "1.0.1"))
+    }
+
+    func testVersionSegmentPadding() {
+        // Missing trailing segments are treated as zero.
+        XCTAssertFalse(Version.isNewer("1.0", than: "1.0.0"))
+        XCTAssertTrue(Version.isNewer("1.0.0.1", than: "1.0.0"))
+        // Whitespace and junk are tolerated.
+        XCTAssertFalse(Version.isNewer("  v1.0.0 ", than: "1.0.0"))
+    }
 }

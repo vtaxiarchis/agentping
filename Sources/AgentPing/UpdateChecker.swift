@@ -1,5 +1,5 @@
-import AppKit
 import Foundation
+import AgentPingCore
 
 /// Manual "Check for Updates…": queries the GitHub Releases API for the latest
 /// release and compares it against the running version. A full auto-update
@@ -53,28 +53,8 @@ enum UpdateChecker {
 
     /// Records whether `release` is newer than the running version.
     static func applyLatest(_ release: Release) -> Bool {
-        let newer = isNewer(release.tagName, than: currentVersion())
+        let newer = Version.isNewer(release.tagName, than: currentVersion())
         availableRelease = newer ? release : nil
         return newer
-    }
-
-    /// True when `candidate` is a strictly higher semantic version than `current`.
-    /// Accepts an optional leading "v"/"V" on the tag.
-    static func isNewer(_ candidate: String, than current: String) -> Bool {
-        let a = normalized(candidate)
-        let b = normalized(current)
-        let count = max(a.count, b.count)
-        for i in 0..<count {
-            let av = i < a.count ? a[i] : 0
-            let bv = i < b.count ? b[i] : 0
-            if av != bv { return av > bv }
-        }
-        return false
-    }
-
-    private static func normalized(_ version: String) -> [Int] {
-        var raw = version.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.hasPrefix("v") || raw.hasPrefix("V") { raw.removeFirst() }
-        return raw.split(separator: ".").map { Int($0) ?? 0 }
     }
 }
