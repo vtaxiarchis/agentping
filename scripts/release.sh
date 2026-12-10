@@ -5,14 +5,17 @@
 # Without any credentials this produces an ad-hoc-signed, universal .app zip
 # (Gatekeeper will prompt the first time it's opened).
 #
-# Notarization (optional) uses either a Developer ID identity or an App Store
-# Connect API key:
+# Notarization (optional) uses either a Developer ID identity and an App Store
+# Connect API key, or an Apple ID + app-specific password:
 #   export CODE_SIGN_IDENTITY="Developer ID Application: You (TEAMID)"
+#   # App Store Connect API key route (recommended):
+#   export APPSTORE_CONNECT_KEY_ID="ABCDE12345"
+#   export APPSTORE_CONNECT_ISSUER="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+#   export APPSTORE_CONNECT_KEY_PATH="/path/to/AuthKey_ABCDE12345.p8"
+#   # ...or Apple ID route:
 #   export APPLE_ID="you@example.com"
 #   export APPLE_APP_PASSWORD="xxxx-xxxx-xxxx-xxxx"
-#     # or, for the API-key route:
-#     export APPSTORE_CONNECT_KEY_ID="..." APPSTORE_CONNECT_ISSUER="..." \
-#            APPSTORE_CONNECT_KEY_PATH="/path/to/AuthKey_....p8"
+#   export APPLE_TEAM_ID="TEAMID12345"
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,9 +38,10 @@ fi
 notarize() {
     local opts=()
     if [ -n "${APPSTORE_CONNECT_KEY_ID:-}" ]; then
-        opts+=(--key "$APPSTORE_CONNECT_KEY_ID" --issuer "$APPSTORE_CONNECT_ISSUER" --key-id "$APPSTORE_CONNECT_KEY_ID")
-        opts+=(--key-path "$APPSTORE_CONNECT_KEY_PATH")
+        # App Store Connect API key route.
+        opts+=(--key "$APPSTORE_CONNECT_KEY_PATH" --key-id "$APPSTORE_CONNECT_KEY_ID" --issuer "$APPSTORE_CONNECT_ISSUER")
     else
+        # Apple ID + app-specific password route.
         opts+=(--apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID")
     fi
     xcrun notarytool submit "$ZIP" "${opts[@]}" --wait
