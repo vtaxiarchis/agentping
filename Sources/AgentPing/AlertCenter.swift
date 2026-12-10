@@ -111,15 +111,20 @@ final class AlertCenter {
         if silent {
             Log.write("stored silently: \(alert.kind.rawValue) from \(alert.source)")
         } else {
+            // The distinct per-kind sound is always played by the app itself
+            // (NSSound can address the system sounds reliably); the native
+            // notification is posted silently so we never double-play.
             switch settings.notificationStyle {
             case .banner:
                 banner.show(alert, seconds: settings.bannerSeconds)
                 if settings.soundEnabled { playSound(for: alert.kind) }
             case .system:
                 postSystemNotification(alert)
+                if settings.soundEnabled { playSound(for: alert.kind) }
             case .both:
                 banner.show(alert, seconds: settings.bannerSeconds)
                 postSystemNotification(alert)
+                if settings.soundEnabled { playSound(for: alert.kind) }
             }
         }
 
@@ -131,7 +136,9 @@ final class AlertCenter {
         let content = UNMutableNotificationContent()
         content.title = "\(alert.source) — \(alert.title)"
         content.body = alert.message
-        content.sound = .default
+        // The app plays the distinct per-kind sound itself (see ingest), so the
+        // notification is posted silently to avoid the uniform default beep.
+        content.sound = nil
         content.userInfo = [
             "source": alert.source,
             "bundleID": alert.bundleID ?? "",
