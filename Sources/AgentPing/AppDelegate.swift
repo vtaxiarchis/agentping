@@ -515,11 +515,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             return
         }
 
-        let hosting = NSHostingView(rootView: SettingsView())
-        hosting.frame = NSRect(x: 0, y: 0, width: 460, height: 640)
+        let hosting = NSHostingView(rootView: SettingsView(onCheckForUpdates: { [weak self] in
+            self?.checkForUpdates()
+        }))
+        hosting.frame = NSRect(x: 0, y: 0, width: 520, height: 660)
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 660),
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
