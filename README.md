@@ -1,4 +1,4 @@
-# AgentPing
+# <img src="docs/logo.png" width="44" height="44" alt=""> AgentPing
 
 > A tiny native macOS menu bar app that pings you when a terminal AI agent is
 > waiting for you — a permission prompt, a question, or a finished turn.
