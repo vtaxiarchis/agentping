@@ -15,6 +15,7 @@ struct BannerView: View {
 
     private var accent: Color { Color(nsColor: BrandIcon.accentColor(for: state.alert.source)) }
     private var kindTint: Color { Color(nsColor: state.alert.kind.tint) }
+    private var openFill: Color { Color(nsColor: BrandIcon.buttonFillColor(for: state.alert.source)) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -114,7 +115,7 @@ struct BannerView: View {
                     .padding(.vertical, 5)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(accent)
+                            .fill(openFill)
                     )
             }
             .buttonStyle(.plain)

@@ -132,4 +132,40 @@ final class AgentPingTests: XCTestCase {
         // Whitespace and junk are tolerated.
         XCTAssertFalse(Version.isNewer("  v1.0.0 ", than: "1.0.0"))
     }
+
+    // MARK: - Contrast
+
+    func testContrastRatioKnownValues() {
+        // Black on white is the maximum 21:1; identical colours are 1:1.
+        XCTAssertEqual(Contrast.ratio(.black, .white), 21, accuracy: 0.01)
+        XCTAssertEqual(Contrast.ratio(.white, .white), 1, accuracy: 0.001)
+        // The better of black/white is always at least ~4.58:1 for any colour.
+        let mid = Contrast.RGB(r: 0.42, g: 0.42, b: 0.42)
+        let best = max(Contrast.ratio(mid, .white), Contrast.ratio(mid, .black))
+        XCTAssertGreaterThanOrEqual(best, 4.58)
+    }
+
+    func testRandomColorsReachTarget() {
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        func next() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / Double(UInt64(1) << 53)
+        }
+        for _ in 0..<200 {
+            let color = Contrast.RGB(r: next(), g: next(), b: next())
+            let fixed = Contrast.darkened(color, minRatio: 4.5)
+            XCTAssertGreaterThanOrEqual(Contrast.ratio(fixed, .white), 4.5 - 1e-6)
+            // Darkening preserves hue: channels keep their ordering.
+            if color.r >= color.g && color.g >= color.b {
+                XCTAssertTrue(fixed.r >= fixed.g && fixed.g >= fixed.b)
+            }
+        }
+    }
+
+    func testAlreadyContrastingColorIsUnchanged() {
+        // Pure black already has ample contrast with white and stays put.
+        XCTAssertEqual(Contrast.darkened(.black, minRatio: 4.5), .black)
+        XCTAssertEqual(Contrast.darkened(Contrast.RGB(r: 0, g: 0, b: 0.3), minRatio: 4.5),
+                       Contrast.RGB(r: 0, g: 0, b: 0.3))
+    }
 }

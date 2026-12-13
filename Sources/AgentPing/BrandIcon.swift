@@ -29,6 +29,26 @@ enum BrandIcon {
         slug(for: source) == "claude" ? accentColor(for: source) : .labelColor
     }
 
+    /// The accent, darkened just enough that white text placed on it meets
+    /// WCAG AA (4.5:1). Used for the banner's primary button so the white
+    /// "Open" label stays legible — Claude's orange on its own is only ~3.1:1.
+    static func buttonFillColor(for source: String) -> NSColor {
+        let base = accentColor(for: source)
+        guard let srgb = base.usingColorSpace(.sRGB) else { return base }
+        let color = Contrast.RGB(
+            r: Double(srgb.redComponent),
+            g: Double(srgb.greenComponent),
+            b: Double(srgb.blueComponent)
+        )
+        let fixed = Contrast.darkened(color, minRatio: 4.5)
+        return NSColor(
+            srgbRed: CGFloat(fixed.r),
+            green: CGFloat(fixed.g),
+            blue: CGFloat(fixed.b),
+            alpha: srgb.alphaComponent
+        )
+    }
+
     static func fallbackSymbol(for source: String, kind: AlertKind) -> String {
         let name = source.lowercased()
         if name.contains("terminal") || name == "cli" { return "terminal.fill" }
