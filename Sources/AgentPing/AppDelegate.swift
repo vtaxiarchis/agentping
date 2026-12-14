@@ -94,6 +94,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             alert.termProgram = (info["termProgram"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             alert.itermSessionID = (info["itermSessionID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             alert.tty = (info["tty"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.warpFocusURL = (info["warpFocusURL"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.weztermPane = (info["weztermPane"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.kittyWindowID = (info["kittyWindowID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.kittyListenOn = (info["kittyListenOn"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            alert.cwd = (info["cwd"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             AlertCenter.shared.focus(alert)
         }
         completionHandler()

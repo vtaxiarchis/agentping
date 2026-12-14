@@ -53,7 +53,10 @@ final class AlertCenter {
                 bundleID: bundleID,
                 termProgram: payload.termProgram,
                 tty: payload.tty,
-                itermSessionID: payload.itermSessionID) ?? true)
+                itermSessionID: payload.itermSessionID,
+                weztermPane: payload.weztermPane,
+                kittyWindowID: payload.kittyWindowID,
+                kittyListenOn: payload.kittyListenOn) ?? true)
             : false
 
         let quiet = settings.isSourceMuted(payload.source) || settings.isSilenced()
@@ -91,6 +94,10 @@ final class AlertCenter {
             termProgram: payload.termProgram,
             itermSessionID: payload.itermSessionID,
             tty: payload.tty,
+            warpFocusURL: payload.warpFocusURL,
+            weztermPane: payload.weztermPane,
+            kittyWindowID: payload.kittyWindowID,
+            kittyListenOn: payload.kittyListenOn,
             silentlyDelivered: silent
         )
 
@@ -151,6 +158,11 @@ final class AlertCenter {
             "termProgram": alert.termProgram ?? "",
             "itermSessionID": alert.itermSessionID ?? "",
             "tty": alert.tty ?? "",
+            "warpFocusURL": alert.warpFocusURL ?? "",
+            "weztermPane": alert.weztermPane ?? "",
+            "kittyWindowID": alert.kittyWindowID ?? "",
+            "kittyListenOn": alert.kittyListenOn ?? "",
+            "cwd": alert.cwd ?? "",
         ]
         let request = UNNotificationRequest(
             identifier: alert.id.uuidString,

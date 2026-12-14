@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AgentPingCore
 import Foundation
 
@@ -9,6 +10,7 @@ enum TerminalFocuser {
         "com.googlecode.iterm2",
         "com.microsoft.VSCode",
         "dev.warp.Warp-Stable",
+        "dev.warp.Warp",
         "com.mitchellh.ghostty",
         "com.github.wez.wezterm",
         "net.kovidgoyal.kitty",
@@ -50,19 +52,49 @@ enum TerminalFocuser {
             return
         }
 
-        // Try to select the exact tab first. This needs macOS Automation
-        // permission the first time; if the user declines we simply activate
-        // the whole application instead.
-        if bundleID == "com.googlecode.iterm2",
-           let sessionID = alert.itermSessionID,
-           selectITermSession(sessionID) {
-            return
-        }
+        // Try to select the exact tab/session/window first. Every branch
+        // degrades gracefully to plain app activation when the terminal
+        // doesn't support the API, is an older version, or permission was
+        // declined.
+        switch bundleID {
+        case "com.googlecode.iterm2":
+            if let sessionID = alert.itermSessionID, selectITermSession(sessionID) { return }
 
-        if bundleID == "com.apple.Terminal",
-           let tty = alert.tty,
-           selectTerminalTab(tty) {
-            return
+        case "com.apple.Terminal":
+            if let tty = alert.tty, selectTerminalTab(tty) { return }
+
+        case "com.mitchellh.ghostty":
+            // Ghostty 1.3+ AppleScript dictionary (terminals expose `tty`).
+            if let tty = alert.tty, selectGhosttyTerminal(tty) { return }
+
+        case "dev.warp.Warp-Stable", "dev.warp.Warp":
+            // Recent Warp exports WARP_FOCUS_URL (warp://session/<id>).
+            if let url = TerminalFocusData.warpSessionURL(alert.warpFocusURL) {
+                NSWorkspace.shared.open(url)
+                return
+            }
+
+        case "com.github.wez.wezterm":
+            if let pane = TerminalFocusData.numericID(alert.weztermPane), selectWezTermPane(pane) {
+                activate(bundleID)
+                return
+            }
+
+        case "net.kovidgoyal.kitty":
+            if let windowID = TerminalFocusData.numericID(alert.kittyWindowID),
+               let listenOn = TerminalFocusData.kittyListenOn(alert.kittyListenOn),
+               selectKittyWindow(windowID, listenOn: listenOn) {
+                activate(bundleID)
+                return
+            }
+
+        case "org.alacritty":
+            // Alacritty has no tabs and no scripting API. Best-effort window
+            // focus via Accessibility when there is a unique cwd match.
+            if let cwd = alert.cwd, focusAlacrittyWindow(cwd: cwd, bundleID: bundleID) { return }
+
+        default:
+            break
         }
 
         activate(bundleID)
@@ -106,22 +138,47 @@ enum TerminalFocuser {
     /// Whether the exact tab/session that produced an alert is the one on screen
     /// right now. Returns nil when the terminal type can't report per-tab focus
     /// (caller falls back to whole-app detection). Requires macOS Automation
-    /// permission; without it this returns nil and degrades gracefully.
-    static func isFocusedTab(bundleID: String?, termProgram: String?, tty: String?, itermSessionID: String?) -> Bool? {
+    /// permission where applicable; without it this returns nil and degrades
+    /// gracefully.
+    static func isFocusedTab(bundleID: String?,
+                             termProgram: String?,
+                             tty: String?,
+                             itermSessionID: String?,
+                             weztermPane: String? = nil,
+                             kittyWindowID: String? = nil,
+                             kittyListenOn: String? = nil) -> Bool? {
         let id = bundleID ?? inferBundleID(termProgram: termProgram, explicit: nil)
         switch id {
         case "com.apple.Terminal":
             guard let tty, !tty.isEmpty else { return nil }
             guard let current = currentTerminalTTY() else { return nil }
             return current == tty
+
         case "com.googlecode.iterm2":
             guard let itermSessionID, !itermSessionID.isEmpty else { return nil }
             guard let current = currentITermSessionID() else { return nil }
             return current == itermSessionID
+
+        case "com.mitchellh.ghostty":
+            guard let tty, !tty.isEmpty else { return nil }
+            guard let current = currentGhosttyTTY() else { return nil }
+            return current == tty
+
+        case "com.github.wez.wezterm":
+            guard let pane = TerminalFocusData.numericID(weztermPane) else { return nil }
+            return wezTermPaneIsActive(pane)
+
+        case "net.kovidgoyal.kitty":
+            guard let windowID = TerminalFocusData.numericID(kittyWindowID),
+                  let listenOn = TerminalFocusData.kittyListenOn(kittyListenOn) else { return nil }
+            return kittyWindowIsFocused(windowID, listenOn: listenOn)
+
         default:
             return nil
         }
     }
+
+    // MARK: - Terminal.app
 
     private static func currentTerminalTTY() -> String? {
         runAppleScriptString("""
@@ -132,6 +189,28 @@ enum TerminalFocuser {
         end tell
         """)
     }
+
+    private static func selectTerminalTab(_ tty: String) -> Bool {
+        let safe = sanitizeForAppleScript(tty)
+        let source = """
+        tell application "Terminal"
+            repeat with w in windows
+                repeat with t in tabs of w
+                    if tty of t is "\(safe)" then
+                        set selected tab of w to t
+                        set index of w to 1
+                        activate
+                        return true
+                    end if
+                end repeat
+            end repeat
+        end tell
+        return false
+        """
+        return runAppleScript(source)
+    }
+
+    // MARK: - iTerm2
 
     private static func currentITermSessionID() -> String? {
         runAppleScriptString("""
@@ -166,24 +245,207 @@ enum TerminalFocuser {
         return runAppleScript(source)
     }
 
-    private static func selectTerminalTab(_ tty: String) -> Bool {
+    // MARK: - Ghostty (AppleScript, 1.3+)
+
+    private static func currentGhosttyTTY() -> String? {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.mitchellh.ghostty").isEmpty else {
+            return nil
+        }
+        return runAppleScriptString("""
+        tell application "Ghostty"
+            if (count of windows) > 0 then
+                return tty of focused terminal of selected tab of front window
+            end if
+        end tell
+        """)
+    }
+
+    private static func selectGhosttyTerminal(_ tty: String) -> Bool {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.mitchellh.ghostty").isEmpty else {
+            return false
+        }
         let safe = sanitizeForAppleScript(tty)
         let source = """
-        tell application "Terminal"
-            repeat with w in windows
-                repeat with t in tabs of w
-                    if tty of t is "\(safe)" then
-                        set selected tab of w to t
-                        set index of w to 1
-                        activate
-                        return true
-                    end if
-                end repeat
-            end repeat
+        tell application "Ghostty"
+            set matches to every terminal whose tty is "\(safe)"
+            if (count of matches) > 0 then
+                focus (item 1 of matches)
+                return true
+            end if
         end tell
         return false
         """
         return runAppleScript(source)
+    }
+
+    // MARK: - WezTerm (`wezterm cli`)
+
+    private static func weztermExecutable() -> String? {
+        findExecutable([
+            "/Applications/WezTerm.app/Contents/MacOS/wezterm",
+            "$HOME/Applications/WezTerm.app/Contents/MacOS/wezterm",
+            "/opt/homebrew/bin/wezterm",
+            "/usr/local/bin/wezterm",
+            "/usr/bin/wezterm",
+        ])
+    }
+
+    private static func selectWezTermPane(_ pane: String) -> Bool {
+        guard let executable = weztermExecutable() else {
+            Log.write("wezterm: executable not found")
+            return false
+        }
+        guard let result = runProcess(executable, ["cli", "activate-pane", "--pane-id", pane]),
+              result.status == 0 else { return false }
+        return true
+    }
+
+    private static func wezTermPaneIsActive(_ pane: String) -> Bool? {
+        guard let executable = weztermExecutable(),
+              let result = runProcess(executable, ["cli", "list", "--format", "json"]),
+              result.status == 0 else { return nil }
+        return TerminalFocusData.weztermPaneIsActive(pane: pane, listJSON: Data(result.stdout.utf8))
+    }
+
+    // MARK: - kitty (`kitten @` remote control)
+
+    private static func kittenExecutable() -> String? {
+        findExecutable([
+            "/Applications/kitty.app/Contents/MacOS/kitten",
+            "$HOME/Applications/kitty.app/Contents/MacOS/kitten",
+            "/opt/homebrew/bin/kitten",
+            "/usr/local/bin/kitten",
+            "/Applications/kitty.app/Contents/MacOS/kitty",
+            "$HOME/Applications/kitty.app/Contents/MacOS/kitty",
+            "/opt/homebrew/bin/kitty",
+            "/usr/local/bin/kitty",
+        ])
+    }
+
+    private static func selectKittyWindow(_ windowID: String, listenOn: String) -> Bool {
+        guard let executable = kittenExecutable() else {
+            Log.write("kitty: kitten executable not found")
+            return false
+        }
+        guard let result = runProcess(executable, ["@", "--to", listenOn, "focus-window", "--match", "id:\(windowID)"]),
+              result.status == 0 else { return false }
+        return true
+    }
+
+    private static func kittyWindowIsFocused(_ windowID: String, listenOn: String) -> Bool? {
+        guard let executable = kittenExecutable(),
+              let result = runProcess(executable, ["@", "--to", listenOn, "ls"]),
+              result.status == 0 else { return nil }
+        return TerminalFocusData.kittyWindowIsFocused(windowID: windowID, lsJSON: Data(result.stdout.utf8))
+    }
+
+    // MARK: - Alacritty (Accessibility, best-effort)
+
+    /// Alacritty has no tabs and no scripting surface. If Accessibility access
+    /// has already been granted, raise the window whose title/document matches
+    /// the alert's working directory — but only when exactly one window
+    /// matches, so we never guess wrong. Returns false to fall back to app
+    /// activation.
+    private static func focusAlacrittyWindow(cwd: String, bundleID: String) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else {
+            return false
+        }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let windows = windowsRef as? [AXUIElement] else { return false }
+
+        let fullPath = cwd.hasSuffix("/") && cwd.count > 1 ? String(cwd.dropLast()) : cwd
+        let basename = (fullPath as NSString).lastPathComponent
+
+        var matches: [AXUIElement] = []
+        for window in windows {
+            var titleRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
+            let title = (titleRef as? String) ?? ""
+            var docRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &docRef)
+            let doc = (docRef as? String) ?? ""
+            if alacrittyWindowMatches(title: title, document: doc, fullPath: fullPath, basename: basename) {
+                matches.append(window)
+            }
+        }
+
+        guard matches.count == 1 else { return false }
+        let window = matches[0]
+        app.activate(options: [.activateAllWindows])
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        Log.write("focus: raised Alacritty window matching \(fullPath)")
+        return true
+    }
+
+    private static func alacrittyWindowMatches(title: String, document: String,
+                                               fullPath: String, basename: String) -> Bool {
+        if document == fullPath || document == "file://" + fullPath { return true }
+        if title.contains(fullPath) { return true }
+        if basename.count >= 4, title.contains(basename) { return true }
+        return false
+    }
+
+    // MARK: - Subprocess helper
+
+    private final class DataBox: @unchecked Sendable {
+        var data = Data()
+    }
+
+    private struct ProcessResult {
+        let status: Int32
+        let stdout: String
+    }
+
+    private static func findExecutable(_ candidates: [String]) -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for candidate in candidates {
+            let path = candidate.replacingOccurrences(of: "$HOME", with: home)
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        return nil
+    }
+
+    /// Runs a helper CLI directly (never through a shell) with a short timeout
+    /// so a wedged terminal server can't block the UI. Returns nil on launch
+    /// failure or timeout.
+    private static func runProcess(_ executable: String, _ arguments: [String],
+                                   timeout: TimeInterval = 1.5) -> ProcessResult? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        let outPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+
+        do {
+            try process.run()
+        } catch {
+            Log.write("process failed: \(executable): \(error.localizedDescription)")
+            return nil
+        }
+
+        let box = DataBox()
+        let reading = DispatchGroup()
+        reading.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            reading.leave()
+        }
+
+        if reading.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate()
+            _ = reading.wait(timeout: .now() + 0.2)
+            Log.write("process timed out: \(executable)")
+            return nil
+        }
+        process.waitUntilExit()
+        return ProcessResult(status: process.terminationStatus, stdout: String(decoding: box.data, as: UTF8.self))
     }
 
     /// Keep only characters that are legal in a tty path or iTerm session id.

@@ -34,6 +34,10 @@ if [ -t 0 ]; then
         -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
         -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
         -H "X-AgentPing-TTY: $TTY_VALUE" \
+        -H "X-AgentPing-Warp-Focus-URL: ${WARP_FOCUS_URL:-}" \
+        -H "X-AgentPing-WezTerm-Pane: ${WEZTERM_PANE:-}" \
+        -H "X-AgentPing-Kitty-Window: ${KITTY_WINDOW_ID:-}" \
+        -H "X-AgentPing-Kitty-Listen-On: ${KITTY_LISTEN_ON:-}" \
         --data-binary "" >/dev/null 2>&1 || true
 else
     curl -sS -m 1 --connect-timeout 0.4 \
@@ -45,6 +49,10 @@ else
         -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
         -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
         -H "X-AgentPing-TTY: $TTY_VALUE" \
+        -H "X-AgentPing-Warp-Focus-URL: ${WARP_FOCUS_URL:-}" \
+        -H "X-AgentPing-WezTerm-Pane: ${WEZTERM_PANE:-}" \
+        -H "X-AgentPing-Kitty-Window: ${KITTY_WINDOW_ID:-}" \
+        -H "X-AgentPing-Kitty-Listen-On: ${KITTY_LISTEN_ON:-}" \
         --data-binary @- >/dev/null 2>&1 || true
 fi
 

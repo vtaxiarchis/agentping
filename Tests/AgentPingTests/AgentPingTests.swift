@@ -133,6 +133,98 @@ final class AgentPingTests: XCTestCase {
         XCTAssertFalse(Version.isNewer("  v1.0.0 ", than: "1.0.0"))
     }
 
+    // MARK: - Terminal focus data
+
+    func testTerminalFocusHeaderParsing() {
+        let headers = [
+            "x-agentping-source": "claude",
+            "x-agentping-termprogram": "ghostty",
+            "x-agentping-tty": "/dev/ttys009",
+            "x-agentping-warp-focus-url": "warp://session/550e8400-e29b-41d4-a716-446655440000",
+            "x-agentping-wezterm-pane": "7",
+            "x-agentping-kitty-window": "42",
+            "x-agentping-kitty-listen-on": "unix:/tmp/kitty-123",
+        ]
+        let payload = HookPayload.parse(headers: headers, body: Data(), path: "/hook")
+        XCTAssertEqual(payload.termProgram, "ghostty")
+        XCTAssertEqual(payload.tty, "/dev/ttys009")
+        XCTAssertEqual(payload.warpFocusURL, "warp://session/550e8400-e29b-41d4-a716-446655440000")
+        XCTAssertEqual(payload.weztermPane, "7")
+        XCTAssertEqual(payload.kittyWindowID, "42")
+        XCTAssertEqual(payload.kittyListenOn, "unix:/tmp/kitty-123")
+    }
+
+    func testTerminalFocusJSONParsing() {
+        let body = Data(#"{"source":"OpenCode","kind":"idle","termProgram":"WezTerm","bundleID":"com.github.wez.wezterm","weztermPane":7,"warpFocusURL":"warp://session/abc","kittyWindowID":42,"kittyListenOn":"unix:/tmp/kitty-1","tty":"/dev/ttys001"}"#.utf8)
+        let payload = HookPayload.parse(headers: [:], body: body, path: "/notify")
+        XCTAssertEqual(payload.termProgram, "WezTerm")
+        XCTAssertEqual(payload.bundleID, "com.github.wez.wezterm")
+        XCTAssertEqual(payload.weztermPane, "7")
+        XCTAssertEqual(payload.warpFocusURL, "warp://session/abc")
+        XCTAssertEqual(payload.kittyWindowID, "42")
+        XCTAssertEqual(payload.kittyListenOn, "unix:/tmp/kitty-1")
+        XCTAssertEqual(payload.tty, "/dev/ttys001")
+    }
+
+    func testNumericIDValidation() {
+        XCTAssertEqual(TerminalFocusData.numericID("42"), "42")
+        XCTAssertEqual(TerminalFocusData.numericID(" 7 \n"), "7")
+        XCTAssertNil(TerminalFocusData.numericID(""))
+        XCTAssertNil(TerminalFocusData.numericID("-1"))
+        XCTAssertNil(TerminalFocusData.numericID("12a"))
+        XCTAssertNil(TerminalFocusData.numericID("12; rm -rf /"))
+        XCTAssertNil(TerminalFocusData.numericID("1234567890123"))
+        XCTAssertNil(TerminalFocusData.numericID(nil))
+    }
+
+    func testWarpSessionURLValidation() {
+        XCTAssertEqual(
+            TerminalFocusData.warpSessionURL("warp://session/550e8400-e29b-41d4-a716-446655440000")?.absoluteString,
+            "warp://session/550e8400-e29b-41d4-a716-446655440000"
+        )
+        XCTAssertNil(TerminalFocusData.warpSessionURL("https://evil.example/session/x"))
+        XCTAssertNil(TerminalFocusData.warpSessionURL("warp://action/new_tab?path=/tmp"))
+        XCTAssertNil(TerminalFocusData.warpSessionURL("warp://session/"))
+        XCTAssertNil(TerminalFocusData.warpSessionURL("warp://session/a b"))
+        XCTAssertNil(TerminalFocusData.warpSessionURL("warp://session/abc?x=1"))
+        XCTAssertNil(TerminalFocusData.warpSessionURL(nil))
+    }
+
+    func testKittyListenOnValidation() {
+        XCTAssertEqual(TerminalFocusData.kittyListenOn("unix:/tmp/kitty-123"), "unix:/tmp/kitty-123")
+        XCTAssertEqual(TerminalFocusData.kittyListenOn("tcp:localhost:12345"), "tcp:localhost:12345")
+        XCTAssertNil(TerminalFocusData.kittyListenOn("/tmp/socket"))
+        XCTAssertNil(TerminalFocusData.kittyListenOn("unix:/tmp/kitty 1"))
+        XCTAssertNil(TerminalFocusData.kittyListenOn("unix:/tmp/x;rm"))
+        XCTAssertNil(TerminalFocusData.kittyListenOn(nil))
+    }
+
+    func testWeztermPaneActiveParsing() {
+        let json = Data(#"[{"window_id":0,"tab_id":1,"pane_id":7,"is_active":true},{"window_id":0,"tab_id":1,"pane_id":8,"is_active":false}]"#.utf8)
+        XCTAssertEqual(TerminalFocusData.weztermPaneIsActive(pane: "7", listJSON: json), true)
+        XCTAssertEqual(TerminalFocusData.weztermPaneIsActive(pane: "8", listJSON: json), false)
+        XCTAssertNil(TerminalFocusData.weztermPaneIsActive(pane: "99", listJSON: json))
+        // Older output without `is_active` can't answer.
+        let old = Data(#"[{"pane_id":7,"window_id":0}]"#.utf8)
+        XCTAssertNil(TerminalFocusData.weztermPaneIsActive(pane: "7", listJSON: old))
+        XCTAssertNil(TerminalFocusData.weztermPaneIsActive(pane: "7", listJSON: Data("not json".utf8)))
+    }
+
+    func testKittyWindowFocusedParsing() {
+        let json = Data("""
+        [{"id":1,"is_focused":true,"tabs":[
+            {"id":1,"is_focused":true,"windows":[{"id":42,"is_focused":true},{"id":43,"is_focused":false}]},
+            {"id":2,"is_focused":false,"windows":[{"id":44,"is_focused":true}]}
+        ]}]
+        """.utf8)
+        XCTAssertEqual(TerminalFocusData.kittyWindowIsFocused(windowID: "42", lsJSON: json), true)
+        XCTAssertEqual(TerminalFocusData.kittyWindowIsFocused(windowID: "43", lsJSON: json), false)
+        // Window 44 is focused within its own tab, but that tab isn't selected.
+        XCTAssertEqual(TerminalFocusData.kittyWindowIsFocused(windowID: "44", lsJSON: json), false)
+        XCTAssertNil(TerminalFocusData.kittyWindowIsFocused(windowID: "99", lsJSON: json))
+        XCTAssertNil(TerminalFocusData.kittyWindowIsFocused(windowID: "42", lsJSON: Data("{}".utf8)))
+    }
+
     // MARK: - Contrast
 
     func testContrastRatioKnownValues() {

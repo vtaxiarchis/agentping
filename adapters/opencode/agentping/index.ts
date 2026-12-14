@@ -84,6 +84,10 @@ function terminalInfo(): Payload {
     bundleID: process.env.__CFBundleIdentifier,
     itermSessionID: process.env.ITERM_SESSION_ID,
     tty: process.env.TTY,
+    warpFocusURL: process.env.WARP_FOCUS_URL,
+    weztermPane: process.env.WEZTERM_PANE,
+    kittyWindowID: process.env.KITTY_WINDOW_ID,
+    kittyListenOn: process.env.KITTY_LISTEN_ON,
   }
 }
 

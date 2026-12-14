@@ -49,14 +49,16 @@ that tell it when something needs your attention.
   (default), the richer **Floating banner**, or **Both**. Click either one to
   focus the terminal.
 - **Only when the terminal tab isn't focused** for permission/question prompts —
-  it detects the exact tab (Terminal/iTerm2), so a prompt in a background tab
-  still fires while one on screen doesn't. "Finished" notifications always fire.
+  it detects the exact tab (Terminal, iTerm2, Ghostty, WezTerm, kitty), so a
+  prompt in a background tab still fires while one on screen doesn't. "Finished"
+  notifications always fire.
 - **Quotes the answer** — the first line, or an offline extractive summary
   (choose in the menu).
 - **Menu bar** shows the waiting CLI's logo with a count, or your chosen idle
   icon (AgentPing mark, terminal, bolt, …).
-- **Click to focus** the exact terminal tab (Terminal.app / iTerm2), not just
-  the app.
+- **Click to focus** the exact terminal tab/session where the terminal supports
+  it (Terminal.app, iTerm2, Ghostty, Warp, WezTerm, kitty; Alacritty is
+  best-effort per window), not just the app.
 - **Smart details**: a countdown bar that pauses on hover, grouped "+N more"
   alerts, explicit **Open** / **Dismiss** buttons, and a snappy slide-in.
 
@@ -132,8 +134,9 @@ Each CLI is configured with a "notification" hook that POSTs to it:
 | OpenCode | plugin in `~/.config/opencode/plugins/agentping/` |
 
 The payload carries the terminal identity (`TERM_PROGRAM`,
-`__CFBundleIdentifier`, iTerm session id, tty), so AgentPing knows which app and
-tab to focus when you click **Open**.
+`__CFBundleIdentifier`, iTerm session id, tty, Warp focus link, WezTerm pane
+id, kitty window id and socket), so AgentPing knows which app and tab to focus
+when you click **Open**.
 
 `scripts/install-hooks.sh` does all of this automatically (and idempotently,
 with a timestamped backup of `settings.json`). See below for the exact snippets
@@ -311,10 +314,15 @@ Make sure the app is running, and the terminal isn't frontmost (or disable
 *Only Alert When Terminal Isn't Focused*). OpenCode events are also logged to
 `~/.agentping/opencode-plugin.log`.
 
-**Clicking an alert opens the wrong tab/app.** The first AppleScript click
-triggers a macOS Automation prompt. Allow AgentPing to control Terminal/iTerm2
-in *System Settings → Privacy & Security → Automation*. Without it, AgentPing
-falls back to activating the whole app.
+**Clicking an alert opens the wrong tab/app.** For Terminal, iTerm2 and Ghostty,
+the first AppleScript click triggers a macOS Automation prompt — allow AgentPing
+to control the terminal in *System Settings → Privacy & Security → Automation*.
+Without it (or on Ghostty older than 1.3), AgentPing falls back to activating
+the whole app. WezTerm uses `wezterm cli` and kitty needs remote control enabled
+(`allow_remote_control yes`, which exports `KITTY_LISTEN_ON`). Warp needs a
+recent version that exports `WARP_FOCUS_URL`. Alacritty has no scripting API:
+per-window focus is best-effort and needs Accessibility access; otherwise the
+app is activated.
 
 **Claude Code hook isn't firing.** Run `claude --debug` and check that
 `~/.claude/settings.json` is valid JSON.

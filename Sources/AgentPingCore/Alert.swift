@@ -77,6 +77,11 @@ public struct PendingAlert: Identifiable {
     public var termProgram: String?
     public var itermSessionID: String?
     public var tty: String?
+    /// Per-surface identifiers for other terminals, captured by the hooks.
+    public var warpFocusURL: String?
+    public var weztermPane: String?
+    public var kittyWindowID: String?
+    public var kittyListenOn: String?
     public var receivedAt: Date
     public var silentlyDelivered: Bool
 
@@ -90,6 +95,10 @@ public struct PendingAlert: Identifiable {
                 termProgram: String? = nil,
                 itermSessionID: String? = nil,
                 tty: String? = nil,
+                warpFocusURL: String? = nil,
+                weztermPane: String? = nil,
+                kittyWindowID: String? = nil,
+                kittyListenOn: String? = nil,
                 receivedAt: Date = Date(),
                 silentlyDelivered: Bool = false) {
         self.id = UUID()
@@ -103,6 +112,10 @@ public struct PendingAlert: Identifiable {
         self.termProgram = termProgram
         self.itermSessionID = itermSessionID
         self.tty = tty
+        self.warpFocusURL = warpFocusURL
+        self.weztermPane = weztermPane
+        self.kittyWindowID = kittyWindowID
+        self.kittyListenOn = kittyListenOn
         self.receivedAt = receivedAt
         self.silentlyDelivered = silentlyDelivered
     }
@@ -121,6 +134,10 @@ public struct HookPayload {
     public var termProgram: String?
     public var itermSessionID: String?
     public var tty: String?
+    public var warpFocusURL: String?
+    public var weztermPane: String?
+    public var kittyWindowID: String?
+    public var kittyListenOn: String?
     public var transcriptPath: String?
 
     public init() {}
@@ -141,6 +158,10 @@ public struct HookPayload {
         if let v = headers["x-agentping-bundleid"], !v.isEmpty { payload.bundleID = v }
         if let v = headers["x-agentping-itermsession"], !v.isEmpty { payload.itermSessionID = v }
         if let v = headers["x-agentping-tty"], !v.isEmpty { payload.tty = v }
+        if let v = headers["x-agentping-warp-focus-url"], !v.isEmpty { payload.warpFocusURL = v }
+        if let v = headers["x-agentping-wezterm-pane"], !v.isEmpty { payload.weztermPane = v }
+        if let v = headers["x-agentping-kitty-window"], !v.isEmpty { payload.kittyWindowID = v }
+        if let v = headers["x-agentping-kitty-listen-on"], !v.isEmpty { payload.kittyListenOn = v }
 
         if !body.isEmpty,
            let object = try? JSONSerialization.jsonObject(with: body),
@@ -186,6 +207,10 @@ public struct HookPayload {
             if payload.bundleID == nil { payload.bundleID = string(json["bundleID"]) }
             if payload.itermSessionID == nil { payload.itermSessionID = string(json["itermSessionID"]) }
             if payload.tty == nil { payload.tty = string(json["tty"]) }
+            if payload.warpFocusURL == nil { payload.warpFocusURL = string(json["warpFocusURL"]) }
+            if payload.weztermPane == nil { payload.weztermPane = string(json["weztermPane"]) }
+            if payload.kittyWindowID == nil { payload.kittyWindowID = string(json["kittyWindowID"]) }
+            if payload.kittyListenOn == nil { payload.kittyListenOn = string(json["kittyListenOn"]) }
         } else if let text = String(data: body, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             payload.message = text
