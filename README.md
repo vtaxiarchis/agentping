@@ -218,6 +218,7 @@ Click the menu bar icon to:
 
 - See pending alerts (click one to focus its terminal)
 - **Settings…** — open a window with every preference, grouped
+- **History** — the last 20 alerts (persisted in `~/.agentping/history.json`, 0600); click one to jump back to its terminal, or **Clear History**
 - **Clear All**
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
 - **Play Sound**

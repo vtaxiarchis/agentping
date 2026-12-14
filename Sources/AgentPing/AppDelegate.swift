@@ -245,6 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         addItem(menu, "Settings…", #selector(showSettings))
         addItem(menu, "Clear All", #selector(clearAll), enabled: !alerts.isEmpty)
         addItem(menu, "Test Alert", #selector(testAlert))
+        menu.addItem(makeHistoryItem())
 
         menu.addItem(.separator())
         addItem(menu, "Play Sound", #selector(toggleSound), enabled: true,
@@ -360,6 +361,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.addItem(quit)
     }
 
+    private func makeHistoryItem() -> NSMenuItem {
+        let historyItem = NSMenuItem(title: "History", action: nil, keyEquivalent: "")
+        let historyMenu = NSMenu()
+        let entries = HistoryStore.shared.entries
+
+        if entries.isEmpty {
+            let empty = NSMenuItem(title: "No recent alerts", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            historyMenu.addItem(empty)
+        } else {
+            for entry in entries.prefix(HistoryStore.maxMenuItems) {
+                let item = NSMenuItem(title: "", action: #selector(focusHistory(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = entry.id.uuidString
+                item.attributedTitle = historyMenuTitle(for: entry)
+                item.toolTip = historyTooltip(for: entry)
+                item.image = BrandIcon.menuBarImage(for: entry.source)
+                    ?? NSImage(
+                        systemSymbolName: BrandIcon.fallbackSymbol(for: entry.source, kind: entry.alertKind),
+                        accessibilityDescription: nil
+                    )
+                item.image?.isTemplate = true
+                historyMenu.addItem(item)
+            }
+            if entries.count > HistoryStore.maxMenuItems {
+                let more = NSMenuItem(
+                    title: "…and \(entries.count - HistoryStore.maxMenuItems) earlier",
+                    action: nil,
+                    keyEquivalent: ""
+                )
+                more.isEnabled = false
+                historyMenu.addItem(more)
+            }
+            historyMenu.addItem(.separator())
+            let clear = NSMenuItem(title: "Clear History", action: #selector(clearHistory), keyEquivalent: "")
+            clear.target = self
+            historyMenu.addItem(clear)
+        }
+
+        historyItem.submenu = historyMenu
+        return historyItem
+    }
+
+    private func historyMenuTitle(for entry: HistoryEntry) -> NSAttributedString {
+        let title = NSMutableAttributedString()
+        title.append(NSAttributedString(
+            string: "\(entry.source)  ",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        ))
+        title.append(NSAttributedString(
+            string: entry.title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .regular),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        ))
+        title.append(NSAttributedString(
+            string: "  \(historyTimeString(entry.receivedAt))",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: NSColor.tertiaryLabelColor,
+            ]
+        ))
+        return title
+    }
+
+    private func historyTooltip(for entry: HistoryEntry) -> String {
+        var parts = [entry.message]
+        if let cwd = entry.cwd { parts.append(cwd) }
+        return parts.joined(separator: "\n")
+    }
+
+    private func historyTimeString(_ date: Date) -> String {
+        let seconds = max(0, Int(Date().timeIntervalSince(date)))
+        if seconds < 10 { return "just now" }
+        if seconds < 60 { return "\(seconds)s ago" }
+        if seconds < 3600 { return "\(seconds / 60)m ago" }
+        if seconds < 86400 { return "\(seconds / 3600)h ago" }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
     private func menuTitle(for alert: PendingAlert) -> NSAttributedString {
         let title = NSMutableAttributedString()
         title.append(NSAttributedString(
@@ -412,6 +500,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func clearAll() {
         AlertCenter.shared.clearAll()
+    }
+
+    @objc private func focusHistory(_ sender: NSMenuItem) {
+        guard let idString = sender.representedObject as? String,
+              let id = UUID(uuidString: idString),
+              let entry = HistoryStore.shared.entries.first(where: { $0.id == id }) else { return }
+        TerminalFocuser.focus(entry.pendingAlert(), fallbackBundleID: AlertCenter.shared.lastTerminalBundleID)
+    }
+
+    @objc private func clearHistory() {
+        HistoryStore.shared.clear()
     }
 
     @objc private func testAlert() {

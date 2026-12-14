@@ -114,6 +114,7 @@ final class AlertCenter {
 
         alerts.insert(alert, at: 0)
         if alerts.count > 20 { alerts = Array(alerts.prefix(20)) }
+        HistoryStore.shared.record(alert)
 
         if silent {
             Log.write("stored silently: \(alert.kind.rawValue) from \(alert.source)")

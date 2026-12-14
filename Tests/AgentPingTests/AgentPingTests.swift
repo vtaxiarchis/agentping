@@ -225,6 +225,60 @@ final class AgentPingTests: XCTestCase {
         XCTAssertNil(TerminalFocusData.kittyWindowIsFocused(windowID: "42", lsJSON: Data("{}".utf8)))
     }
 
+    // MARK: - History
+
+    func testHistoryEntryRoundTrip() throws {
+        let alert = PendingAlert(
+            kind: .permission,
+            source: "Claude Code",
+            title: "Permission needed",
+            message: "Allow bash?",
+            sessionID: "s1",
+            cwd: "/tmp/project",
+            bundleID: "com.googlecode.iterm2",
+            termProgram: "iTerm.app",
+            itermSessionID: "w0t1p0:abc",
+            tty: "/dev/ttys001",
+            warpFocusURL: "warp://session/abc",
+            weztermPane: "7",
+            kittyWindowID: "42",
+            kittyListenOn: "unix:/tmp/kitty-1"
+        )
+        let entry = HistoryEntry(alert: alert)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode([entry])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode([HistoryEntry].self, from: data)
+
+        XCTAssertEqual(decoded.count, 1)
+        let restored = decoded[0]
+        XCTAssertEqual(restored.id, entry.id)
+        XCTAssertEqual(restored.alertKind, .permission)
+        XCTAssertEqual(restored.source, "Claude Code")
+        XCTAssertEqual(restored.title, "Permission needed")
+        XCTAssertEqual(restored.message, "Allow bash?")
+        XCTAssertEqual(restored.weztermPane, "7")
+        XCTAssertEqual(restored.kittyListenOn, "unix:/tmp/kitty-1")
+
+        let rebuilt = restored.pendingAlert()
+        XCTAssertEqual(rebuilt.kind, .permission)
+        XCTAssertEqual(rebuilt.source, "Claude Code")
+        XCTAssertEqual(rebuilt.title, "Permission needed")
+        XCTAssertEqual(rebuilt.bundleID, "com.googlecode.iterm2")
+        XCTAssertEqual(rebuilt.itermSessionID, "w0t1p0:abc")
+        XCTAssertEqual(rebuilt.tty, "/dev/ttys001")
+        XCTAssertEqual(rebuilt.warpFocusURL, "warp://session/abc")
+    }
+
+    func testHistoryEntryUnknownKindFallsBackToInfo() {
+        let alert = PendingAlert(kind: .done, source: "OpenCode", title: "Finished", message: "Done")
+        let entry = HistoryEntry(alert: alert)
+        XCTAssertEqual(entry.alertKind, .done)
+    }
+
     // MARK: - Contrast
 
     func testContrastRatioKnownValues() {
