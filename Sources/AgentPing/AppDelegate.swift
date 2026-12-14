@@ -184,15 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     private func idleStatusImage() -> NSImage? {
-        let icon = Settings.shared.idleIcon
-        if icon == .agentping {
-            return BrandIcon.menuBarImage(for: "AgentPing")
-        }
-        let config = NSImage.SymbolConfiguration(pointSize: icon.pointSize, weight: .regular)
-        let image = NSImage(systemSymbolName: icon.symbolName, accessibilityDescription: "AgentPing")?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
-        return image
+        BrandIcon.idleImage(for: Settings.shared.idleIcon)
     }
 
     /// Bakes a vertical offset into the image by padding the bottom, so the
@@ -309,6 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             item.target = self
             item.representedObject = icon.rawValue
             item.state = Settings.shared.idleIcon == icon ? .on : .off
+            item.image = BrandIcon.idleImage(for: icon, size: 16)
+            item.image?.isTemplate = true
             idleIconMenu.addItem(item)
         }
         idleIconItem.submenu = idleIconMenu

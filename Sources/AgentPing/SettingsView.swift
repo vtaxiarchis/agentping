@@ -144,10 +144,17 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Idle Icon", selection: $model.idleIcon) {
-                        ForEach(IdleIcon.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    LabeledContent("Idle Icon") {
+                        HStack(spacing: 10) {
+                            Picker("Idle Icon", selection: $model.idleIcon) {
+                                ForEach(IdleIcon.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+
+                            IdleIconPreview(icon: model.idleIcon)
+                        }
                     }
-                    .pickerStyle(.menu)
 
                     Toggle("Launch at Login", isOn: $model.launchAtLogin)
                 } header: {
@@ -225,5 +232,38 @@ struct SettingsView: View {
 
     private func hour(_ value: Int) -> String {
         String(format: "%02d:00", value)
+    }
+}
+
+/// A miniature "menu bar" chip showing how the chosen idle icon will look in
+/// the status item. Updates live as the picker changes.
+private struct IdleIconPreview: View {
+    let icon: IdleIcon
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+
+            if let image = BrandIcon.idleImage(for: icon, size: 18) {
+                Image(nsImage: image)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+                    .foregroundColor(.primary)
+            } else {
+                Image(systemName: "questionmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .frame(width: 36, height: 26)
+        .help("Menu bar preview: \(icon.rawValue)")
+        .accessibilityLabel("Menu bar preview of \(icon.rawValue)")
+        .animation(.easeInOut(duration: 0.12), value: icon)
     }
 }

@@ -100,6 +100,20 @@ enum BrandIcon {
         return copy
     }
 
+    /// The idle icon for a chosen `IdleIcon`, template-flagged so it adapts to
+    /// light/dark and menu-bar tint. Shared by the status item, the Settings
+    /// preview, and the Idle Icon submenu so all three always match.
+    static func idleImage(for icon: IdleIcon, size: CGFloat = 18) -> NSImage? {
+        if icon == .agentping {
+            return menuBarImage(for: "AgentPing", size: size)
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: icon.pointSize, weight: .regular)
+        let image = NSImage(systemSymbolName: icon.symbolName, accessibilityDescription: "AgentPing")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
+    }
+
     /// Logo drawn in a single colour for the banner badge.
     static func tintedLogo(for source: String, size: CGFloat, color: NSColor) -> NSImage? {
         guard let base = logo(for: source) else { return nil }
