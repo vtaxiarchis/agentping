@@ -259,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         addItem(menu, "Only Alert When Terminal Isn't Focused", #selector(toggleOnlyUnfocused),
                 enabled: true, state: Settings.shared.onlyWhenUnfocused)
-        addItem(menu, "Do Not Disturb (22:00–07:00)", #selector(toggleDND),
+        addItem(menu, quietHoursTitle(), #selector(toggleDND),
                 enabled: true, state: Settings.shared.dndEnabled)
         addItem(menu, snoozeTitle(), #selector(toggleSnooze), enabled: true,
                 state: Settings.shared.snoozeUntil.map { Date() < $0 } == true)
@@ -520,7 +520,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let raw = sender.representedObject as? String,
               let mode = SoundMode(rawValue: raw) else { return }
         Settings.shared.soundMode = mode
+        if Settings.shared.soundEnabled { AlertSoundPlayer.preview(mode: mode) }
         refreshUI()
+    }
+
+    private func quietHoursTitle() -> String {
+        let start = Settings.shared.dndStartMinutes
+        let end = Settings.shared.dndEndMinutes
+        return String(format: "Do Not Disturb (%02d:%02d–%02d:%02d)",
+                      start / 60, start % 60, end / 60, end % 60)
     }
 
     @objc private func toggleOnlyUnfocused() {

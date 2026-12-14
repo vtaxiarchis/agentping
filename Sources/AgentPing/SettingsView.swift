@@ -1,5 +1,6 @@
 import AppKit
 import AgentPingCore
+import Combine
 import ServiceManagement
 import SwiftUI
 
@@ -7,20 +8,30 @@ import SwiftUI
 /// `Settings.shared` (which triggers the menu bar's `onChange` refresh).
 final class SettingsModel: ObservableObject {
     @Published var soundEnabled: Bool { didSet { Settings.shared.soundEnabled = soundEnabled } }
-    @Published var soundMode: SoundMode { didSet { Settings.shared.soundMode = soundMode } }
+    @Published var soundMode: SoundMode {
+        didSet {
+            Settings.shared.soundMode = soundMode
+            if soundEnabled && !isResetting {
+                AlertSoundPlayer.preview(mode: soundMode)
+            }
+        }
+    }
     @Published var onlyWhenUnfocused: Bool { didSet { Settings.shared.onlyWhenUnfocused = onlyWhenUnfocused } }
     @Published var bannerSeconds: Double { didSet { Settings.shared.bannerSeconds = bannerSeconds } }
     @Published var answerStyle: AnswerStyle { didSet { Settings.shared.answerStyle = answerStyle } }
     @Published var notificationStyle: NotificationStyle { didSet { Settings.shared.notificationStyle = notificationStyle } }
     @Published var idleIcon: IdleIcon { didSet { Settings.shared.idleIcon = idleIcon } }
     @Published var dndEnabled: Bool { didSet { Settings.shared.dndEnabled = dndEnabled } }
-    @Published var dndStartHour: Int { didSet { Settings.shared.dndStartMinutes = dndStartHour * 60 } }
-    @Published var dndEndHour: Int { didSet { Settings.shared.dndEndMinutes = dndEndHour * 60 } }
+    @Published var dndStartMinutes: Int { didSet { Settings.shared.dndStartMinutes = dndStartMinutes } }
+    @Published var dndEndMinutes: Int { didSet { Settings.shared.dndEndMinutes = dndEndMinutes } }
+    @Published var snoozeUntil: Date? { didSet { Settings.shared.snoozeUntil = snoozeUntil } }
     @Published var autoUpdate: Bool { didSet { Settings.shared.autoCheckForUpdates = autoUpdate } }
     @Published var muteClaude: Bool { didSet { setMuted("claude", muteClaude) } }
     @Published var muteCopilot: Bool { didSet { setMuted("copilot", muteCopilot) } }
     @Published var muteOpenCode: Bool { didSet { setMuted("opencode", muteOpenCode) } }
     @Published var launchAtLogin: Bool { didSet { setLaunchAtLogin(launchAtLogin) } }
+
+    private var isResetting = false
 
     init() {
         let s = Settings.shared
@@ -32,8 +43,9 @@ final class SettingsModel: ObservableObject {
         notificationStyle = s.notificationStyle
         idleIcon = s.idleIcon
         dndEnabled = s.dndEnabled
-        dndStartHour = s.dndStartMinutes / 60
-        dndEndHour = s.dndEndMinutes / 60
+        dndStartMinutes = s.dndStartMinutes
+        dndEndMinutes = s.dndEndMinutes
+        snoozeUntil = s.snoozeUntil
         autoUpdate = s.autoCheckForUpdates
         muteClaude = s.mutedSources.contains("claude")
         muteCopilot = s.mutedSources.contains("copilot")
@@ -42,6 +54,8 @@ final class SettingsModel: ObservableObject {
     }
 
     func reset() {
+        isResetting = true
+        defer { isResetting = false }
         soundEnabled = true
         soundMode = .distinct
         onlyWhenUnfocused = true
@@ -50,14 +64,21 @@ final class SettingsModel: ObservableObject {
         notificationStyle = .system
         idleIcon = .agentping
         dndEnabled = false
-        dndStartHour = 22
-        dndEndHour = 7
+        dndStartMinutes = 22 * 60
+        dndEndMinutes = 7 * 60
+        snoozeUntil = nil
         autoUpdate = true
         muteClaude = false
         muteCopilot = false
         muteOpenCode = false
         // `launchAtLogin` is left untouched — resetting it would change the
         // login item, which should be an explicit choice.
+    }
+
+    /// Re-evaluates time-dependent bindings (e.g. a snooze expiring while the
+    /// window stays open).
+    func refresh() {
+        objectWillChange.send()
     }
 
     private func setMuted(_ slug: String, _ muted: Bool) {
@@ -127,18 +148,44 @@ struct SettingsView: View {
                 Section {
                     Toggle("Quiet hours", isOn: $model.dndEnabled)
 
-                    HStack {
-                        Picker("From", selection: $model.dndStartHour) {
-                            ForEach(0..<24, id: \.self) { Text(hour($0)).tag($0) }
+                    HStack(spacing: 6) {
+                        Text("From").foregroundColor(.secondary)
+                        Picker("From hour", selection: startHourBinding) {
+                            ForEach(0..<24, id: \.self) { Text(twoDigit($0)).tag($0) }
                         }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        Text(":").foregroundColor(.secondary)
+                        Picker("From minute", selection: startMinuteBinding) {
+                            ForEach(0..<60, id: \.self) { Text(twoDigit($0)).tag($0) }
+                        }
+                        .labelsHidden()
                         .pickerStyle(.menu)
 
-                        Picker("To", selection: $model.dndEndHour) {
-                            ForEach(0..<24, id: \.self) { Text(hour($0)).tag($0) }
+                        Spacer(minLength: 12)
+
+                        Text("To").foregroundColor(.secondary)
+                        Picker("To hour", selection: endHourBinding) {
+                            ForEach(0..<24, id: \.self) { Text(twoDigit($0)).tag($0) }
                         }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        Text(":").foregroundColor(.secondary)
+                        Picker("To minute", selection: endMinuteBinding) {
+                            ForEach(0..<60, id: \.self) { Text(twoDigit($0)).tag($0) }
+                        }
+                        .labelsHidden()
                         .pickerStyle(.menu)
                     }
                     .disabled(!model.dndEnabled)
+
+                    Toggle("Snooze for 1 hour", isOn: snoozeBinding)
+
+                    if let until = model.snoozeUntil, until > Date() {
+                        Text("Snoozed until \(clockString(until))")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
                 } header: {
                     Text("Do Not Disturb")
                 }
@@ -182,6 +229,9 @@ struct SettingsView: View {
             footer
         }
         .frame(width: 520, height: 660)
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+            model.refresh()
+        }
     }
 
     // MARK: - Header & footer
@@ -230,8 +280,53 @@ struct SettingsView: View {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private func hour(_ value: Int) -> String {
-        String(format: "%02d:00", value)
+    private func twoDigit(_ value: Int) -> String {
+        String(format: "%02d", value)
+    }
+
+    private func clockString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    // MARK: - Minute-precision time bindings
+
+    private var startHourBinding: Binding<Int> {
+        Binding(
+            get: { model.dndStartMinutes / 60 },
+            set: { model.dndStartMinutes = ($0 * 60) + (model.dndStartMinutes % 60) }
+        )
+    }
+
+    private var startMinuteBinding: Binding<Int> {
+        Binding(
+            get: { model.dndStartMinutes % 60 },
+            set: { model.dndStartMinutes = (model.dndStartMinutes / 60) * 60 + $0 }
+        )
+    }
+
+    private var endHourBinding: Binding<Int> {
+        Binding(
+            get: { model.dndEndMinutes / 60 },
+            set: { model.dndEndMinutes = ($0 * 60) + (model.dndEndMinutes % 60) }
+        )
+    }
+
+    private var endMinuteBinding: Binding<Int> {
+        Binding(
+            get: { model.dndEndMinutes % 60 },
+            set: { model.dndEndMinutes = (model.dndEndMinutes / 60) * 60 + $0 }
+        )
+    }
+
+    private var snoozeBinding: Binding<Bool> {
+        Binding(
+            get: { model.snoozeUntil.map { $0 > Date() } ?? false },
+            set: { on in
+                model.snoozeUntil = on ? Date().addingTimeInterval(3600) : nil
+            }
+        )
     }
 }
 

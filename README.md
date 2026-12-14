@@ -225,7 +225,7 @@ Click the menu bar icon to:
 - **Alert Sound** (Distinct per kind / Same for all)
 - **Only Alert When Terminal Isn't Focused**
 - **Notification Style** (Floating banner / Notification Center / Both)
-- **Do Not Disturb** (quiet hours) · **Snooze 1 hour**
+- **Do Not Disturb** (minute-precision quiet hours) · **Snooze 1 hour** (both also in Settings)
 - **Mute** (per CLI: Claude / Copilot / OpenCode)
 - **Launch at Login**
 - **Banner Duration** (5 / 10 / 20 s)

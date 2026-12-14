@@ -126,17 +126,17 @@ final class AlertCenter {
             switch settings.notificationStyle {
             case .banner:
                 banner.show(alert, seconds: settings.bannerSeconds)
-                if settings.soundEnabled { playSound(for: alert.kind) }
+                if settings.soundEnabled { AlertSoundPlayer.play(for: alert.kind, mode: settings.soundMode) }
             case .system:
                 postSystemNotification(alert)
                 if settings.soundEnabled && settings.soundMode == .distinct {
-                    playSound(for: alert.kind)
+                    AlertSoundPlayer.play(for: alert.kind, mode: settings.soundMode)
                 }
             case .both:
                 banner.show(alert, seconds: settings.bannerSeconds)
                 postSystemNotification(alert)
                 if settings.soundEnabled && settings.soundMode == .distinct {
-                    playSound(for: alert.kind)
+                    AlertSoundPlayer.play(for: alert.kind, mode: settings.soundMode)
                 }
             }
         }
@@ -256,27 +256,5 @@ final class AlertCenter {
             return age > 15 * 60 || (alert.silentlyDelivered && age > 120)
         }
         if alerts.count != before { onChange?() }
-    }
-
-    private func playSound(for kind: AlertKind) {
-        let name: String
-        switch Settings.shared.soundMode {
-        case .distinct:
-            switch kind {
-            case .permission: name = "Sosumi"
-            case .question: name = "Ping"
-            case .done: name = "Glass"
-            case .idle, .info: name = "Pop"
-            }
-        case .uniform:
-            // Banner mode has no native notification to carry the system
-            // default sound, so play the default alert sound ("Basso") directly.
-            name = "Basso"
-        }
-        if let sound = NSSound(named: NSSound.Name(name)) {
-            sound.play()
-        } else {
-            NSSound.beep()
-        }
     }
 }
