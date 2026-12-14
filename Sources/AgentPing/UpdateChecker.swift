@@ -18,7 +18,7 @@ enum UpdateChecker {
         }
     }
 
-    static let repo = "vtaxiarchis/AgentPing"
+    static let repo = "vtaxiarchis/agentping"
 
     /// The newest release that is newer than the running version, once known.
     static private(set) var availableRelease: Release?

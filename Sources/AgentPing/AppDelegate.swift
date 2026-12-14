@@ -658,7 +658,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func presentUpdateError() {
         let alert = NSAlert()
         alert.messageText = "Couldn't check for updates"
-        alert.informativeText = "Make sure you're online, or visit https://github.com/vtaxiarchis/AgentPing/releases"
+        alert.informativeText = "Make sure you're online, or visit https://github.com/vtaxiarchis/agentping/releases"
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }

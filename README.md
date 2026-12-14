@@ -5,7 +5,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
-[![CI](https://github.com/vtaxiarchis/AgentPing/actions/workflows/ci.yml/badge.svg)](https://github.com/vtaxiarchis/AgentPing/actions/workflows/ci.yml)
+[![CI](https://github.com/vtaxiarchis/agentping/actions/workflows/ci.yml/badge.svg)](https://github.com/vtaxiarchis/agentping/actions/workflows/ci.yml)
 
 Works with **Claude Code**, **GitHub Copilot CLI**, and **OpenCode** — no
 Electron, no background service, no account. Just a Swift app and small hooks
@@ -87,13 +87,13 @@ brew install --cask agentping
 ```
 
 or **download the app** from the
-[latest release](https://github.com/vtaxiarchis/AgentPing/releases/latest), unzip
+[latest release](https://github.com/vtaxiarchis/agentping/releases/latest), unzip
 it, and move `AgentPing.app` into `~/Applications`.
 
 or **build from source** (builds + installs the app *and* the hooks):
 
 ```bash
-git clone https://github.com/vtaxiarchis/AgentPing.git
+git clone https://github.com/vtaxiarchis/agentping.git
 cd AgentPing
 ./scripts/install.sh
 ```
