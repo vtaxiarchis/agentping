@@ -10,7 +10,7 @@ permissions:
 jobs:
   release:
     name: Build & publish release
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       CODE_SIGN_IDENTITY: ${{ secrets.CODE_SIGN_IDENTITY }}
     steps:
