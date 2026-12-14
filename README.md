@@ -59,6 +59,8 @@ that tell it when something needs your attention.
 - **Click to focus** the exact terminal tab/session where the terminal supports
   it (Terminal.app, iTerm2, Ghostty, Warp, WezTerm, kitty; Alacritty is
   best-effort per window), not just the app.
+- **Global hotkey** — press **⌃⌥A** from any app to jump straight to the newest
+  waiting agent (can be disabled in Settings).
 - **Smart details**: a countdown bar that pauses on hover, grouped "+N more"
   alerts, explicit **Open** / **Dismiss** buttons, and a snappy slide-in.
 

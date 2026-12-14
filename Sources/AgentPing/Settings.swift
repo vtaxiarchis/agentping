@@ -76,6 +76,12 @@ final class Settings {
         set { defaults.set(newValue, forKey: "onlyWhenUnfocused"); onChange?() }
     }
 
+    /// Whether the global ⌃⌥A shortcut is registered.
+    var hotKeyEnabled: Bool {
+        get { defaults.object(forKey: "hotKeyEnabled") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "hotKeyEnabled"); onChange?() }
+    }
+
     var bannerSeconds: Double {
         get {
             let value = defaults.object(forKey: "bannerSeconds") as? Double ?? 10

@@ -21,6 +21,7 @@ final class SettingsModel: ObservableObject {
     @Published var answerStyle: AnswerStyle { didSet { Settings.shared.answerStyle = answerStyle } }
     @Published var notificationStyle: NotificationStyle { didSet { Settings.shared.notificationStyle = notificationStyle } }
     @Published var idleIcon: IdleIcon { didSet { Settings.shared.idleIcon = idleIcon } }
+    @Published var hotKeyEnabled: Bool { didSet { Settings.shared.hotKeyEnabled = hotKeyEnabled } }
     @Published var dndEnabled: Bool { didSet { Settings.shared.dndEnabled = dndEnabled } }
     @Published var dndStartMinutes: Int { didSet { Settings.shared.dndStartMinutes = dndStartMinutes } }
     @Published var dndEndMinutes: Int { didSet { Settings.shared.dndEndMinutes = dndEndMinutes } }
@@ -42,6 +43,7 @@ final class SettingsModel: ObservableObject {
         answerStyle = s.answerStyle
         notificationStyle = s.notificationStyle
         idleIcon = s.idleIcon
+        hotKeyEnabled = s.hotKeyEnabled
         dndEnabled = s.dndEnabled
         dndStartMinutes = s.dndStartMinutes
         dndEndMinutes = s.dndEndMinutes
@@ -63,6 +65,7 @@ final class SettingsModel: ObservableObject {
         answerStyle = .firstLine
         notificationStyle = .system
         idleIcon = .agentping
+        hotKeyEnabled = true
         dndEnabled = false
         dndStartMinutes = 22 * 60
         dndEndMinutes = 7 * 60
@@ -206,6 +209,12 @@ struct SettingsView: View {
                     Toggle("Launch at Login", isOn: $model.launchAtLogin)
                 } header: {
                     Text("Menu bar")
+                }
+
+                Section {
+                    Toggle("Jump to latest alert with ⌃⌥A", isOn: $model.hotKeyEnabled)
+                } header: {
+                    Text("Global hotkey")
                 }
 
                 Section {

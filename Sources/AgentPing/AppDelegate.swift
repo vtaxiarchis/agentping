@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         AlertCenter.shared.start()
 
+        HotKeyManager.shared.onHotKey = { [weak self] in
+            self?.jumpToLatestWaiting()
+        }
+
         EventServer.shared.onPayload = { payload, isTest in
             AlertCenter.shared.ingest(payload, force: isTest)
         }
@@ -69,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        HotKeyManager.shared.setEnabled(false)
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
@@ -127,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func refreshUI() {
         guard statusItem != nil else { return }
+        HotKeyManager.shared.setEnabled(Settings.shared.hotKeyEnabled)
         let count = AlertCenter.shared.alerts.count
 
         if let button = statusItem.button {
@@ -509,6 +515,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc private func testAlert() {
         AlertCenter.shared.testAlert()
+    }
+
+    /// ⌃⌥A: jump straight to the newest pending alert's terminal.
+    private func jumpToLatestWaiting() {
+        guard let latest = AlertCenter.shared.alerts.first else {
+            NSSound.beep()
+            return
+        }
+        Log.write("hotkey: focusing \(latest.source) — \(latest.title)")
+        AlertCenter.shared.focus(latest)
     }
 
     @objc private func toggleSound() {
