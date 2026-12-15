@@ -7,11 +7,13 @@ final class BannerState: ObservableObject {
     @Published var alert: PendingAlert
     @Published var extraCount: Int
     @Published var progress: Double
+    @Published var isPaused: Bool
 
-    init(alert: PendingAlert, extraCount: Int = 0, progress: Double = 1) {
+    init(alert: PendingAlert, extraCount: Int = 0, progress: Double = 1, isPaused: Bool = false) {
         self.alert = alert
         self.extraCount = extraCount
         self.progress = progress
+        self.isPaused = isPaused
     }
 }
 
@@ -32,7 +34,7 @@ final class BannerController {
     private var lastTick: Date?
     private var hoverPaused = false
 
-    private let width: CGFloat = 420
+    private let width: CGFloat = 440
 
     func show(_ alert: PendingAlert, seconds: Double = 10) {
         assert(Thread.isMainThread)
@@ -99,7 +101,7 @@ final class BannerController {
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 14
+        effect.layer?.cornerRadius = 18
         effect.layer?.masksToBounds = true
         panel.contentView = effect
 
@@ -221,6 +223,7 @@ final class BannerController {
                 self?.tick()
             }
         }
+        state?.isPaused = hoverPaused
     }
 
     // MARK: - Actions
