@@ -1,21 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="420" height="124" viewBox="0 0 420 124" role="img" aria-labelledby="apTitle apDesc">
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="150" viewBox="0 0 440 150" role="img" aria-labelledby="apTitle apDesc">
   <title id="apTitle">AgentPing floating banner for OpenCode</title>
-  <desc id="apDesc">OpenCode finished its turn and added dark-mode support to the settings page in ~/Repos/site.</desc>
+  <desc id="apDesc">OpenCode finished and added dark-mode support to the settings page in ~/Repos/site.</desc>
 
   <defs>
     <linearGradient id="cardLight" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FCFCFD"/>
-      <stop offset="1" stop-color="#EFEFF4"/>
+      <stop offset="0" stop-color="#FAFAFC"/>
+      <stop offset="1" stop-color="#EEEEF2"/>
     </linearGradient>
     <linearGradient id="cardDark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#313136"/>
-      <stop offset="1" stop-color="#232327"/>
+      <stop offset="0" stop-color="#2F3037"/>
+      <stop offset="1" stop-color="#202127"/>
+    </linearGradient>
+    <linearGradient id="badgeFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5856D6" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#5856D6" stop-opacity="0.09"/>
+    </linearGradient>
+    <linearGradient id="badgeStroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#5856D6" stop-opacity="0.20"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.05" cy="0" r="0.8">
+      <stop offset="0" stop-color="#5856D6" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#5856D6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34C759"/>
+      <stop offset="1" stop-color="#5856D6"/>
     </linearGradient>
     <clipPath id="cardClip">
-      <rect width="420" height="124" rx="14"/>
+      <rect width="440" height="150" rx="18"/>
     </clipPath>
     <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="128%">
-      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000000" flood-opacity="0.18"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000000" flood-opacity="0.20"/>
     </filter>
   </defs>
 
@@ -29,8 +49,11 @@
       --tertiary: rgba(60,60,67,0.55);
       --track: rgba(0,0,0,0.08);
       --button: rgba(0,0,0,0.06);
+      --buttonBorder: rgba(0,0,0,0.08);
       --border: rgba(0,0,0,0.10);
-      --accent: #5856D6;
+      --chip: rgba(0,0,0,0.05);
+      --chipBorder: rgba(0,0,0,0.07);
+      --divider: rgba(0,0,0,0.08);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif;
     }
     @media (prefers-color-scheme: dark) {
@@ -42,58 +65,73 @@
         --tertiary: rgba(235,235,245,0.50);
         --track: rgba(255,255,255,0.12);
         --button: rgba(255,255,255,0.10);
-        --border: rgba(255,255,255,0.14);
+        --buttonBorder: rgba(255,255,255,0.12);
+        --border: rgba(255,255,255,0.16);
+        --chip: rgba(255,255,255,0.08);
+        --chipBorder: rgba(255,255,255,0.10);
+        --divider: rgba(255,255,255,0.09);
       }
       .mono { filter: invert(1); }
     }
-    .card    { fill: var(--card); }
-    .border  { fill: none; stroke: var(--border); stroke-width: 1; }
-    .src     { fill: var(--secondary); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
-    .dot     { fill: var(--secondary); font-size: 10px; font-weight: 400; letter-spacing: 0; opacity: 0.5; }
-    .time    { fill: var(--secondary); font-size: 10px; font-weight: 400; letter-spacing: 0; opacity: 0.85; }
-    .pill    { fill: var(--accent); font-size: 10px; font-weight: 700; }
-    .title   { fill: var(--primary); font-size: 14px; font-weight: 600; }
-    .msg     { fill: var(--secondary); font-size: 11.5px; }
-    .cwd     { fill: var(--tertiary); font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-    .btn     { fill: var(--button); }
+    .card { fill: var(--card); }
+    .border { fill: none; stroke: var(--border); stroke-width: 1.1; }
+    .src { fill: var(--secondary); font-size: 10px; font-weight: 700; letter-spacing: 0.7px; }
+    .dot { fill: var(--secondary); font-size: 10px; font-weight: 400; letter-spacing: 0; opacity: 0.5; }
+    .time { fill: var(--secondary); font-size: 10px; font-weight: 500; opacity: 0.85; }
+    .title { fill: var(--primary); font-size: 15px; font-weight: 600; }
+    .msg { fill: var(--secondary); font-size: 12px; font-weight: 400; }
+    .cwd { fill: var(--tertiary); font-size: 9.5px; font-weight: 500; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .btn { fill: var(--button); }
     .btnText { fill: var(--primary); font-size: 11px; font-weight: 500; }
-    .openText{ fill: #FFFFFF; font-size: 11px; font-weight: 600; }
-    .track   { fill: var(--track); }
+    .openText { fill: #FFFFFF; font-size: 11px; font-weight: 600; }
+    .track { fill: var(--track); }
   </style>
 
   <g filter="url(#cardShadow)">
-    <rect class="card" width="420" height="124" rx="14"/>
+    <rect class="card" width="440" height="150" rx="18"/>
   </g>
 
   <g clip-path="url(#cardClip)">
-    <!-- Source badge -->
-    <rect x="14" y="14" width="44" height="44" rx="11" fill="#5856D6" fill-opacity="0.14" stroke="#5856D6" stroke-opacity="0.20"/>
-    <image class="mono" x="23.5" y="23.5" width="25" height="25" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAABIAAAAAQAAAEgAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAECgAwAEAAAAAQAAAEAAAAAAdd52hwAAAAlwSFlzAAALEwAACxMBAJqcGAAAAWhJREFUeAHtWkuqAkEQ8weCeAlX4llceFov4s6VtxBc+KkCXZUjTpPJFN0pqE29151UEgWhJ5PvdbDxs7L2nULNwqSxgQRozPCwrhIQJGlsoAQ0ZnhYVwkIkjQ2UAIaMzysuwiT8sHDjl6t/TfEkDW1y1fWkPQiBTgbqb21CzFk+eJH6x0CBCnAzQhdEKT+uMOxIAWJ0ZuJR3MOYfX7EsdwLEghBYAQYl8iAdiKZ8NTArI5wuajBLAVz4anBGRzhM1HCWArng1PCcjmCJuPEsBWPBueEpDNETYfJYCteDY8JSCbI2w+SgBb8Wx4SkA2R9h8lAC24tnwlIBsjrD5KAFsxbPhKQHZHGHzQSbAH0fdCQs4BuwhFvKN0NKIbawZj6QcC1JIAbbG6GQNc6djw88zuY4/9xsjBfCP07of/Pj/jfwOGH+bAgYSoEC0qo4oAVXZWbCMElAgWlVHlICq7CxYRgkoEK2qIy+m5EUI4/YB3gAAAABJRU5ErkJggg=="/>
+    <rect width="440" height="150" fill="url(#glow)"/>
+    <rect width="440" height="150" fill="url(#sheen)"/>
 
-    <!-- Kind badge -->
-    <circle cx="52.5" cy="52.5" r="7.5" fill="var(--ring)"/>
-    <circle cx="52.5" cy="52.5" r="6" fill="#34C759"/>
-    <path d="M49.6 52.6 l2 2 l3.6 -4" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Source badge -->
+    <rect x="16" y="12" width="46" height="46" rx="13" fill="url(#badgeFill)" stroke="url(#badgeStroke)"/>
+    <image class="mono" x="26" y="22" width="26" height="26" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAABIAAAAAQAAAEgAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAECgAwAEAAAAAQAAAEAAAAAAdd52hwAAAAlwSFlzAAALEwAACxMBAJqcGAAAAWhJREFUeAHtWkuqAkEQ8weCeAlX4llceFov4s6VtxBc+KkCXZUjTpPJFN0pqE29151UEgWhJ5PvdbDxs7L2nULNwqSxgQRozPCwrhIQJGlsoAQ0ZnhYVwkIkjQ2UAIaMzysuwiT8sHDjl6t/TfEkDW1y1fWkPQiBTgbqb21CzFk+eJH6x0CBCnAzQhdEKT+uMOxIAWJ0ZuJR3MOYfX7EsdwLEghBYAQYl8iAdiKZ8NTArI5wuajBLAVz4anBGRzhM1HCWArng1PCcjmCJuPEsBWPBueEpDNETYfJYCteDY8JSCbI2w+SgBb8Wx4SkA2R9h8lAC24tnwlIBsjrD5KAFsxbPhKQHZHGHzQSbAH0fdCQs4BuwhFvKN0NKIbawZj6QcC1JIAbbG6GQNc6djw88zuY4/9xsjBfCP07of/Pj/jfwOGH+bAgYSoEC0qo4oAVXZWbCMElAgWlVHlICq7CxYRgkoEK2qIy+m5EUI4/YB3gAAAABJRU5ErkJggg=="/>
+    <circle cx="56.5" cy="52.5" r="8.5" fill="var(--ring)"/>
+    <circle cx="56.5" cy="52.5" r="7" fill="#34C759"/>
+    <path d="M53.2 52.6 l2.3 2.3 l4.1 -4.3" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 
     <!-- Header -->
-    <text x="70" y="27" class="src">OPENCODE<tspan class="dot" dx="4">·</tspan><tspan class="time" dx="4">just now</tspan></text>
+    <text x="75" y="23.5" class="src">OPENCODE<tspan class="dot" dx="4">·</tspan><tspan class="time" dx="4">just now</tspan></text>
     
+    <rect x="379" y="12" width="45" height="16" rx="8" fill="#34C759" fill-opacity="0.15" stroke="#34C759" stroke-opacity="0.28"/>
+    <circle cx="388" cy="20" r="2.1" fill="#34C759"/>
+    <text x="394" y="23.2" font-size="8.5" font-weight="700" letter-spacing="0.4" fill="#34C759">DONE</text>
 
     <!-- Body -->
-    <text x="70" y="50" class="title">Finished</text>
-    <text x="70" y="67" class="msg">Added dark-mode support to the settings page.</text>
-    <text x="70" y="82" class="cwd">~/Repos/site</text>
+    <text x="75" y="43" class="title">Finished</text>
+    <text x="75" y="59" class="msg">Added dark-mode support to the settings page.</text>
+
+    <!-- Working directory chip -->
+    <rect x="75" y="64" width="98" height="17" rx="8.5" fill="var(--chip)" stroke="var(--chipBorder)" stroke-width="1"/>
+    <path d="M83 70.5 h4.2 l1.6 1.8 h4 v4.7 h-9.8 z" fill="none" stroke="var(--tertiary)" stroke-width="1" stroke-linejoin="round"/>
+    <text x="96" y="75.7" class="cwd">~/Repos/site</text>
+
+    <!-- Divider -->
+    <rect x="16" y="93" width="408" height="1" fill="var(--divider)"/>
 
     <!-- Footer -->
-    <rect x="283" y="86" width="62" height="24" rx="7" class="btn"/>
-    <text x="314" y="102" text-anchor="middle" class="btnText">Dismiss</text>
-    <rect x="353" y="86" width="53" height="24" rx="7" fill="#5856D6"/>
-    <text x="379.5" y="102" text-anchor="middle" class="openText">Open</text>
+    <rect x="295" y="101" width="59" height="23" rx="8" class="btn" stroke="var(--buttonBorder)" stroke-width="1"/>
+    <text x="324.5" y="116.2" text-anchor="middle" class="btnText">Dismiss</text>
+    <rect x="361" y="101" width="63" height="23" rx="8" fill="#5856D6"/>
+    <rect x="361.5" y="101.5" width="62" height="22" rx="7.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.20"/>
+    <text x="392.5" y="116.2" text-anchor="middle" class="openText">Open ↗</text>
 
     <!-- Countdown -->
-    <rect x="0" y="122" width="420" height="2" class="track"/>
-    <rect x="0" y="122" width="300" height="2" fill="#34C759" fill-opacity="0.75"/>
+    <rect x="16" y="136.5" width="408" height="3.5" rx="1.75" class="track"/>
+    <rect x="16" y="136.5" width="290" height="3.5" rx="1.75" fill="url(#barGrad)"/>
   </g>
 
-  <rect class="border" x="0.5" y="0.5" width="419" height="123" rx="13.5"/>
+  <rect class="border" x="0.5" y="0.5" width="439" height="149" rx="17.5"/>
 </svg>
