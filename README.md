@@ -21,7 +21,13 @@ that tell it when something needs your attention.
   <img src="docs/banner-claude.svg" alt="Floating banner: Claude Code needs permission to use Bash" width="430"><br>
   <img src="docs/banner-copilot.svg" alt="Floating banner: Copilot CLI is waiting for an answer about the deploy" width="430"><br>
   <img src="docs/banner-opencode.svg" alt="Floating banner: OpenCode finished and added dark-mode support" width="430"><br>
-  <sub><b>Floating banner</b> — optional in-app card, one look per CLI (Claude Code, Copilot CLI, OpenCode)</sub>
+  <sub><b>Floating banner</b> — optional glass card, one look per CLI (Claude Code, Copilot CLI, OpenCode)</sub>
+</p>
+
+<p align="center">
+  <img src="docs/settings.png" alt="AgentPing Settings window" width="340">
+  <br>
+  <sub><b>Settings</b> — every preference in one native window: notification style, sounds, banner, quiet hours, hotkey, icons and updates.</sub>
 </p>
 
 **Choose your style** from the menu bar: **Notification Style ▸ Notification Center / Floating banner / Both**.
@@ -61,8 +67,13 @@ that tell it when something needs your attention.
   best-effort per window), not just the app.
 - **Global hotkey** — press **⌃⌥A** from any app to jump straight to the newest
   waiting agent (can be disabled in Settings).
-- **Smart details**: a countdown bar that pauses on hover, grouped "+N more"
-  alerts, explicit **Open** / **Dismiss** buttons, and a snappy slide-in.
+- **Smart details**: a glassy card with a glowing source badge, colored kind pill,
+  folder chip, gradient countdown bar that pauses on hover (with a **Paused**
+  chip), grouped "+N more" alerts, explicit **Open** / **Dismiss** buttons, and
+  a snappy slide-in.
+- **Native Settings window** — grouped preferences with a live sound preview,
+  minute-precision quiet hours, snooze, live idle-icon preview, and the global
+  hotkey toggle.
 
 ---
 
@@ -219,7 +230,9 @@ cp adapters/opencode/agentping/index.ts ~/.config/opencode/plugins/agentping/
 Click the menu bar icon to:
 
 - See pending alerts (click one to focus its terminal)
-- **Settings…** — open a window with every preference, grouped
+- **Settings…** — a native window with every preference, grouped: notifications,
+  sound preview, floating banner, do not disturb, idle icon preview, global
+  hotkey, mute, updates
 - **History** — the last 20 alerts (persisted in `~/.agentping/history.json`, 0600); click one to jump back to its terminal, or **Clear History**
 - **Clear All**
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
@@ -248,8 +261,9 @@ Settings are stored in `UserDefaults` (`com.agentping.app`).
 
 - **Notification Center** (default) — a standard macOS alert that respects Focus
   modes; clicking it focuses the terminal.
-- **Floating banner** — the in-app card with the CLI logo, answer preview,
-  countdown bar, and **Open** / **Dismiss** buttons.
+- **Floating banner** — the polished in-app glass card with the CLI logo,
+  kind pill, answer preview, folder chip, gradient countdown bar, and
+  **Open** / **Dismiss** buttons.
 - **Both** — the banner plus a Notification Center entry.
 
 ### Icons
@@ -290,7 +304,8 @@ GET  /health     # liveness probe (no auth)
 
 Header overrides: `X-AgentPing-Source`, `X-AgentPing-Kind`,
 `X-AgentPing-TermProgram`, `X-AgentPing-BundleID`, `X-AgentPing-ITermSession`,
-`X-AgentPing-TTY`.
+`X-AgentPing-TTY`, `X-AgentPing-Warp-Focus-URL`, `X-AgentPing-WezTerm-Pane`,
+`X-AgentPing-Kitty-Window`, `X-AgentPing-Kitty-Listen-On`.
 
 **Authentication.** Every endpoint except `GET /health` requires an
 `X-AgentPing-Token` header matching the secret in `~/.agentping/token` (mode
