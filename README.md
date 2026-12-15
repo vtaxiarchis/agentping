@@ -12,7 +12,7 @@ Electron, no background service, no account. Just a Swift app and small hooks
 that tell it when something needs your attention.
 
 <p align="center">
-  <img src="docs/native-notification.svg?v=3" alt="AgentPing native macOS notification: Claude Code — Permission needed" width="460">
+  <img src="docs/native-notification.svg?v=4" alt="AgentPing native macOS notification: Claude Code — Permission needed" width="460">
   <br>
   <sub><b>Native macOS notification</b> — the default. Click it to jump straight to the terminal tab.</sub>
 </p>
