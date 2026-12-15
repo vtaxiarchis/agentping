@@ -1,4 +1,4 @@
-# <img src="docs/logo.png" width="32" height="32" align="absmiddle" alt=""> AgentPing
+# <img src="docs/logo.png?v=5" width="32" height="32" align="absmiddle" alt=""> AgentPing
 
 > A tiny native macOS menu bar app that pings you when a terminal AI agent is
 > waiting for you — a permission prompt, a question, or a finished turn.
@@ -12,15 +12,15 @@ Electron, no background service, no account. Just a Swift app and small hooks
 that tell it when something needs your attention.
 
 <p align="center">
-  <img src="docs/native-notification.svg?v=4" alt="AgentPing native macOS notification: Claude Code — Permission needed" width="460">
+  <img src="docs/native-notification.svg?v=5" alt="AgentPing native macOS notification: Claude Code — Permission needed" width="460">
   <br>
   <sub><b>Native macOS notification</b> — the default. Click it to jump straight to the terminal tab.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/banner-claude.svg" alt="Floating banner: Claude Code needs permission to use Bash" width="430"><br>
-  <img src="docs/banner-copilot.svg" alt="Floating banner: Copilot CLI is waiting for an answer about the deploy" width="430"><br>
-  <img src="docs/banner-opencode.svg" alt="Floating banner: OpenCode finished and added dark-mode support" width="430"><br>
+  <img src="docs/banner-claude.svg?v=2" alt="Floating banner: Claude Code needs permission to use Bash" width="430"><br>
+  <img src="docs/banner-copilot.svg?v=2" alt="Floating banner: Copilot CLI is waiting for an answer about the deploy" width="430"><br>
+  <img src="docs/banner-opencode.svg?v=2" alt="Floating banner: OpenCode finished and added dark-mode support" width="430"><br>
   <sub><b>Floating banner</b> — optional glass card, one look per CLI (Claude Code, Copilot CLI, OpenCode)</sub>
 </p>
 
