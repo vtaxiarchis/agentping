@@ -25,7 +25,7 @@ that tell it when something needs your attention.
 </p>
 
 <p align="center">
-  <img src="docs/settings.png" alt="AgentPing Settings window" width="340">
+  <img src="docs/settings.png?v=2" alt="AgentPing Settings window" width="340">
   <br>
   <sub><b>Settings</b> — every preference in one native window: notification style, sounds, banner, quiet hours, hotkey, icons and updates.</sub>
 </p>
@@ -379,8 +379,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a
