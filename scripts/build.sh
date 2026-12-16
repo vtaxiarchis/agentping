@@ -14,7 +14,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/AgentPing" "$APP/Contents/MacOS/AgentPing"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$ROOT/Resources/logos" "$APP/Contents/Resources/logos"
-cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/Resources/AppIcon-v2.icns" "$APP/Contents/Resources/AppIcon-v2.icns"
 
 # Ad-hoc signing keeps macOS Automation permissions stable across rebuilds.
 codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || \

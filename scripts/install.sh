@@ -14,6 +14,14 @@ sleep 0.3
 rm -rf "$DEST"
 cp -R "$ROOT/build/AgentPing.app" "$DEST"
 
+# Make LaunchServices prefer the installed bundle over a local build copy that
+# may still carry an older icon under the same bundle identifier.
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "$LSREGISTER" ]; then
+    "$LSREGISTER" -u "$ROOT/build/AgentPing.app" >/dev/null 2>&1 || true
+    "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true
+fi
+
 "$ROOT/scripts/install-hooks.sh"
 
 open "$DEST"

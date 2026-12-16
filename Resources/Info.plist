@@ -11,7 +11,7 @@
     <key>CFBundleIdentifier</key>
     <string>com.agentping.app</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon.icns</string>
+    <string>AppIcon-v2.icns</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>

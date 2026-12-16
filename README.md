@@ -327,6 +327,16 @@ in the menu if you prefer).
 
 ## Troubleshooting
 
+**An old blue icon still appears in notifications after upgrading.** macOS
+caches notification icons by bundle ID, so an in-place update from the older
+blue-icon release can keep showing the cached copy. Quit AgentPing, remove any
+other copies of `AgentPing.app` (old clones or `build/` folders), then run
+`./scripts/install.sh` from the latest checkout and log out and back in. If it
+persists, turn AgentPing's notifications off and on in *System Settings →
+Notifications*, or run `killall NotificationCenter usernoted Dock`. When
+building from source, always launch the installed app bundle — do not run the
+bare `.build/release/AgentPing` binary directly.
+
 **No banner appears.** Check the menu bar icon and `~/.agentping/agentping.log`.
 Make sure the app is running, and the terminal isn't frontmost (or disable
 *Only Alert When Terminal Isn't Focused*). OpenCode events are also logged to
