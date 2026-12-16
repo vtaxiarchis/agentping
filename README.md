@@ -359,6 +359,9 @@ app is activated.
 
 ## Building from source
 
+For native notifications, launch `build/AgentPing.app` after `./scripts/build.sh`.
+The standalone `swift build` binary lacks the app bundle and its icon.
+
 ```bash
 swift build -c release        # binary in .build/release/
 swift test                    # unit tests (needs Xcode locally; CI runs them)
