@@ -36,7 +36,7 @@ if command -v mdfind >/dev/null 2>&1; then
                 echo "         Remove it so notifications use this version and its icon."
                 ;;
         esac
-    done < <(mdfind "kMDItemCFBundleIdentifier == 'com.agentping.app'" 2>/dev/null || true)
+    done < <(mdfind "kMDItemCFBundleIdentifier == 'com.vtaxiarchis.agentping'" 2>/dev/null || true)
 fi
 
 "$ROOT/scripts/install-hooks.sh"

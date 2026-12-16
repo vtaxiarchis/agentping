@@ -25,7 +25,7 @@ that tell it when something needs your attention.
 </p>
 
 <p align="center">
-  <img src="docs/settings.png?v=2" alt="AgentPing Settings window" width="340">
+  <img src="docs/settings.png?v=3" alt="AgentPing Settings window" width="340">
   <br>
   <sub><b>Settings</b> — every preference in one native window: notification style, sounds, banner, quiet hours, hotkey, icons and updates.</sub>
 </p>
@@ -249,7 +249,7 @@ Click the menu bar icon to:
 - **Setup Instructions…** (a copy-paste guide)
 - **Check for Updates…** (manual) · **Check for Updates Automatically** (daily on launch)
 
-Settings are stored in `UserDefaults` (`com.agentping.app`).
+Settings are stored in `UserDefaults` (`com.vtaxiarchis.agentping`).
 
 ---
 
@@ -328,12 +328,12 @@ in the menu if you prefer).
 ## Troubleshooting
 
 **An old blue icon still appears in notifications after upgrading.** macOS
-resolves the notification icon by bundle ID (`com.agentping.app`), so it can
+resolves the notification icon by bundle ID (`com.vtaxiarchis.agentping`), so it can
 keep showing the icon from an older cached entry or from another registered
 copy of `AgentPing.app`. First find every copy:
 
 ```bash
-mdfind "kMDItemCFBundleIdentifier == 'com.agentping.app'"
+mdfind "kMDItemCFBundleIdentifier == 'com.vtaxiarchis.agentping'"
 ls -d /Applications/AgentPing.app ~/Applications/AgentPing.app 2>/dev/null
 ```
 
@@ -401,8 +401,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a

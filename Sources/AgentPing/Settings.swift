@@ -50,7 +50,23 @@ final class Settings {
     static let shared = Settings()
 
     private let defaults = UserDefaults.standard
-    private init() {}
+
+    private init() {
+        Self.migrateLegacyDefaultsIfNeeded()
+    }
+
+    /// Copies preferences from the old `com.agentping.app` domain the first
+    /// time the app runs under its new bundle identifier.
+    private static func migrateLegacyDefaultsIfNeeded() {
+        let defaults = UserDefaults.standard
+        let marker = "migratedFromLegacyBundleID"
+        guard defaults.object(forKey: marker) == nil else { return }
+        defaults.set(true, forKey: marker)
+        guard let legacy = defaults.persistentDomain(forName: "com.agentping.app") else { return }
+        for (key, value) in legacy where defaults.object(forKey: key) == nil {
+            defaults.set(value, forKey: key)
+        }
+    }
 
     /// Called after any value changes so the menu can refresh its checkmarks.
     var onChange: (() -> Void)?
