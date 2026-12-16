@@ -22,6 +22,23 @@ if [ -x "$LSREGISTER" ]; then
     "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true
 fi
 
+# Warn about other installed copies (e.g. an older Homebrew cask in
+# /Applications). macOS Notification Center can resolve the icon from any
+# registered bundle with this identifier, which makes an old icon linger.
+if command -v mdfind >/dev/null 2>&1; then
+    while IFS= read -r other; do
+        [ -z "$other" ] && continue
+        case "$other" in
+            "$DEST"|"$ROOT/build/AgentPing.app") ;;
+            *)
+                echo "warning: another copy of AgentPing.app exists at:"
+                echo "         $other"
+                echo "         Remove it so notifications use this version and its icon."
+                ;;
+        esac
+    done < <(mdfind "kMDItemCFBundleIdentifier == 'com.agentping.app'" 2>/dev/null || true)
+fi
+
 "$ROOT/scripts/install-hooks.sh"
 
 open "$DEST"

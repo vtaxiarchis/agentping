@@ -328,14 +328,23 @@ in the menu if you prefer).
 ## Troubleshooting
 
 **An old blue icon still appears in notifications after upgrading.** macOS
-caches notification icons by bundle ID, so an in-place update from the older
-blue-icon release can keep showing the cached copy. Quit AgentPing, remove any
-other copies of `AgentPing.app` (old clones or `build/` folders), then run
-`./scripts/install.sh` from the latest checkout and log out and back in. If it
-persists, turn AgentPing's notifications off and on in *System Settings →
-Notifications*, or run `killall NotificationCenter usernoted Dock`. When
-building from source, always launch the installed app bundle — do not run the
-bare `.build/release/AgentPing` binary directly.
+resolves the notification icon by bundle ID (`com.agentping.app`), so it can
+keep showing the icon from an older cached entry or from another registered
+copy of `AgentPing.app`. First find every copy:
+
+```bash
+mdfind "kMDItemCFBundleIdentifier == 'com.agentping.app'"
+ls -d /Applications/AgentPing.app ~/Applications/AgentPing.app 2>/dev/null
+```
+
+Remove any old copies (such as an earlier Homebrew install in
+`/Applications`, stale clones, or `build/` folders), then run
+`./scripts/install.sh` from the latest checkout (it warns about duplicates)
+and log out and back in. If it persists, turn AgentPing's notifications off
+and on in *System Settings → Notifications*, or run
+`killall NotificationCenter usernoted Dock`. When building from source, always
+launch the installed app bundle — do not run the bare
+`.build/release/AgentPing` binary directly.
 
 **No banner appears.** Check the menu bar icon and `~/.agentping/agentping.log`.
 Make sure the app is running, and the terminal isn't frontmost (or disable
