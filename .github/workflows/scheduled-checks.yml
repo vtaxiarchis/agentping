@@ -1,0 +1,62 @@
+name: Scheduled checks
+
+on:
+  schedule:
+    # Mondays 06:17 UTC — verify distribution stays in sync and healthy.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  release-and-cask:
+    name: Release & Homebrew cask consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify latest release matches cask version and sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAP_REPO: vtaxiarchis/homebrew-agentping
+        run: |
+          set -euo pipefail
+          gh release view --repo "$REPO" --json tagName,publishedAt,assets \
+            --jq '{tag: .tagName, publishedAt: .publishedAt, assets: [.assets[].name]}'
+          TAG="$(gh release view --repo "$REPO" --json tagName --jq .tagName)"
+          VERSION="${TAG#v}"
+          ASSET_URL="$(gh release view --repo "$REPO" --json assets \
+            --jq '.assets[] | select(.name == "AgentPing-macOS-universal.zip") | .url')"
+          if [ -z "$ASSET_URL" ]; then
+            echo "::error::Latest release $TAG has no AgentPing-macOS-universal.zip asset"
+            exit 1
+          fi
+          curl -fsSL -o /tmp/AgentPing.zip "$ASSET_URL"
+          SHA="$(sha256sum /tmp/AgentPing.zip | awk '{print $1}')"
+          curl -fsSL -o /tmp/agentping.rb \
+            "https://raw.githubusercontent.com/$TAP_REPO/main/Casks/agentping.rb"
+          CASK_VERSION="$(sed -n 's/^[[:space:]]*version "\([^"]*\)".*/\1/p' /tmp/agentping.rb | head -1)"
+          CASK_SHA="$(sed -n 's/^[[:space:]]*sha256 "\([0-9a-f]*\)".*/\1/p' /tmp/agentping.rb | head -1)"
+          echo "Latest release: $TAG (version $VERSION), sha256=$SHA"
+          echo "Homebrew cask:  version=$CASK_VERSION, sha256=$CASK_SHA"
+          if [ "$CASK_VERSION" != "$VERSION" ]; then
+            echo "::error::Homebrew cask version ($CASK_VERSION) does not match latest release ($VERSION)"
+            exit 1
+          fi
+          if [ "$CASK_SHA" != "$SHA" ]; then
+            echo "::error::Homebrew cask sha256 does not match the latest release asset"
+            exit 1
+          fi
+          echo "Release and Homebrew cask are in sync."
+
+  homebrew-audit:
+    name: Homebrew cask audit
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Tap and audit cask
+        run: |
+          brew tap vtaxiarchis/homebrew-agentping
+          brew audit --cask --online vtaxiarchis/homebrew-agentping/agentping
