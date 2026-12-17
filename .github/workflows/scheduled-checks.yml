@@ -59,4 +59,5 @@ jobs:
       - name: Tap and audit cask
         run: |
           brew tap vtaxiarchis/homebrew-agentping
+          brew trust --tap vtaxiarchis/homebrew-agentping
           brew audit --cask --online vtaxiarchis/homebrew-agentping/agentping
