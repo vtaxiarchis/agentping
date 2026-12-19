@@ -7,8 +7,14 @@ permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   dependency-review:
+    # This job name is a required status check on main — keep it in sync with
+    # branch protection if it ever changes.
     name: Review dependency changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
