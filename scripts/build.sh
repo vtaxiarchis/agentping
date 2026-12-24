@@ -28,17 +28,37 @@ cp -R "$ROOT/adapters" "$APP/Contents/Resources/adapters"
 chmod +x "$APP/Contents/Resources/adapters/agentping" "$APP/Contents/Resources/adapters/agentping-hook"
 
 # Extract App Intents metadata so Shortcuts / Spotlight can discover the
-# actions. Xcode's build system runs this automatically; SwiftPM builds need
-# to invoke the processor explicitly. Best-effort: skip if the tool is absent
-# (Command Line Tools only) and never fail the build over it.
+# actions. Xcode's build system runs this automatically in Xcode projects;
+# SwiftPM builds need to invoke the processor explicitly. Best-effort: skip if
+# the tool is absent (Command Line Tools only) and never fail the build over it.
 if command -v xcrun >/dev/null 2>&1 && xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
     ARCH="$(uname -m)"
-    PRIMARY="$(find "$ROOT/.build" -type f -path "*/Objects-normal/$ARCH/AgentPing-primary.swiftconstvalues" 2>/dev/null \
-        | grep -E '/(Release|release)/' | head -n 1 || true)"
-    OBJ_DIR="${PRIMARY:+$(dirname "$PRIMARY")}"
-    if [ -n "$OBJ_DIR" ] && [ -f "$OBJ_DIR/AgentPing.SwiftFileList" ]; then
-        CONST_LIST="$(mktemp)"
-        find "$OBJ_DIR" -maxdepth 1 -type f -name '*.swiftconstvalues' | sort > "$CONST_LIST"
+    WORK="$(mktemp -d)"
+    trap 'rm -rf "$WORK"' EXIT
+
+    # Collect this target's compiler const-values, whatever intermediate
+    # layout the selected Xcode/SwiftPM version uses (native SwiftPM, Swift
+    # Build/XCBuild, per-file or primary-file output).
+    find "$ROOT/.build" -type f -name '*.swiftconstvalues' 2>/dev/null \
+        | grep -E "/(Release|release)/.*/Objects-normal/$ARCH/" \
+        | grep -E "/(AgentPing|AgentPing-p)\.build/" \
+        | sort > "$WORK/const-values.list" || true
+    if [ ! -s "$WORK/const-values.list" ]; then
+        LIST="$(find "$ROOT/.build" -type f -name 'AgentPing.SwiftConstValuesFileList' 2>/dev/null \
+            | grep -E "/(Release|release)/" | head -n 1 || true)"
+        if [ -n "$LIST" ] && [ -s "$LIST" ]; then
+            cp "$LIST" "$WORK/const-values.list"
+        fi
+    fi
+
+    SOURCES="$(find "$ROOT/.build" -type f -name 'AgentPing.SwiftFileList' 2>/dev/null \
+        | grep -E "/(Release|release)/" | head -n 1 || true)"
+    if [ -z "$SOURCES" ] || [ ! -s "$SOURCES" ]; then
+        SOURCES="$WORK/sources.list"
+        find "$ROOT/Sources/AgentPing" -type f -name '*.swift' | sort > "$SOURCES"
+    fi
+
+    if [ -s "$WORK/const-values.list" ] && [ -s "$SOURCES" ]; then
         XCODE_VERSION="$(xcodebuild -version 2>/dev/null | awk '/Build version/ {print $3}' || true)"
         [ -n "$XCODE_VERSION" ] || XCODE_VERSION="16.0"
         if xcrun appintentsmetadataprocessor \
@@ -51,8 +71,8 @@ if command -v xcrun >/dev/null 2>&1 && xcrun --find appintentsmetadataprocessor 
             --deployment-target 13.0 \
             --bundle-identifier com.vtaxiarchis.agentping \
             --target-triple "$ARCH-apple-macos13.0" \
-            --source-file-list "$OBJ_DIR/AgentPing.SwiftFileList" \
-            --swift-const-vals-list "$CONST_LIST" \
+            --source-file-list "$SOURCES" \
+            --swift-const-vals-list "$WORK/const-values.list" \
             --binary-file "$APP/Contents/MacOS/AgentPing" \
             --compile-time-extraction \
             --deployment-aware-processing \
@@ -65,7 +85,6 @@ if command -v xcrun >/dev/null 2>&1 && xcrun --find appintentsmetadataprocessor 
         else
             echo "warning: App Intents metadata extraction failed (Shortcuts actions may be unavailable)"
         fi
-        rm -f "$CONST_LIST"
     else
         echo "warning: skipped App Intents metadata extraction (compiler const-values not found)"
     fi
