@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         writePidFile()
         Log.write("AgentPing launched")
 
+        registerNotificationCategories()
         UNUserNotificationCenter.current().delegate = self
         if Settings.shared.notificationStyle != .banner {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -83,30 +84,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         Log.write("AgentPing terminated")
     }
 
-    /// Clicking a native notification focuses the terminal that produced it.
+    /// Registers Open / Dismiss / Snooze 1h buttons for native notifications.
+    private func registerNotificationCategories() {
+        let open = UNNotificationAction(identifier: NotificationActionID.open,
+                                        title: "Open", options: [])
+        let dismiss = UNNotificationAction(identifier: NotificationActionID.dismiss,
+                                           title: "Dismiss", options: [])
+        let snooze = UNNotificationAction(identifier: NotificationActionID.snooze,
+                                          title: "Snooze 1h", options: [])
+        let category = UNNotificationCategory(identifier: NotificationActionID.category,
+                                              actions: [open, dismiss, snooze],
+                                              intentIdentifiers: [],
+                                              options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category])
+    }
+
+    /// Handles clicks and action buttons on native notifications: Open
+    /// focuses the exact tab, Dismiss clears the pending alert, Snooze 1h
+    /// silences alerts for an hour.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        defer { completionHandler() }
         let info = response.notification.request.content.userInfo
         if let update = info["updateUrl"] as? String, let url = URL(string: update) {
             NSWorkspace.shared.open(url)
-            completionHandler()
             return
         }
-        if let source = info["source"] as? String {
-            var alert = PendingAlert(kind: .info, source: source, title: "", message: "")
-            alert.bundleID = (info["bundleID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.termProgram = (info["termProgram"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.itermSessionID = (info["itermSessionID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.tty = (info["tty"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.warpFocusURL = (info["warpFocusURL"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.weztermPane = (info["weztermPane"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.kittyWindowID = (info["kittyWindowID"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.kittyListenOn = (info["kittyListenOn"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            alert.cwd = (info["cwd"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            AlertCenter.shared.focus(alert)
+
+        let alertID = (info["alertID"] as? String).flatMap { UUID(uuidString: $0) }
+
+        switch response.actionIdentifier {
+        case NotificationActionID.snooze:
+            if let alertID {
+                AlertCenter.shared.snooze(alertID)
+            } else {
+                Settings.shared.snoozeUntil = Date().addingTimeInterval(3600)
+            }
+            return
+        case NotificationActionID.dismiss:
+            if let alertID { AlertCenter.shared.remove(alertID) }
+            return
+        case UNNotificationDismissActionIdentifier:
+            // The system already removed the notification; leave the pending
+            // alert in the menu unless the user explicitly chose Dismiss.
+            return
+        default:
+            break
         }
-        completionHandler()
+
+        // Open / default click: use the live pending alert so it is removed
+        // from the menu too, or rebuild it from the notification metadata if
+        // it has already expired or the app was relaunched.
+        if let alertID, let pending = AlertCenter.shared.alerts.first(where: { $0.id == alertID }) {
+            AlertCenter.shared.focus(pending)
+        } else {
+            AlertCenter.shared.focus(pendingAlert(from: info))
+        }
+    }
+
+    private func pendingAlert(from info: [AnyHashable: Any]) -> PendingAlert {
+        func value(_ key: String) -> String? {
+            (info[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return PendingAlert(
+            kind: .info,
+            source: value("source") ?? "Terminal",
+            title: "",
+            message: "",
+            cwd: value("cwd"),
+            bundleID: value("bundleID"),
+            termProgram: value("termProgram"),
+            itermSessionID: value("itermSessionID"),
+            tty: value("tty"),
+            warpFocusURL: value("warpFocusURL"),
+            weztermPane: value("weztermPane"),
+            kittyWindowID: value("kittyWindowID"),
+            kittyListenOn: value("kittyListenOn")
+        )
     }
 
     // MARK: - Status item
@@ -136,11 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let count = AlertCenter.shared.alerts.count
 
         if let button = statusItem.button {
+            let accessibilityDescription: String
             if count == 0 {
                 button.image = adjustStatusImage(idleStatusImage())
                 button.title = ""
                 button.contentTintColor = nil
-                button.toolTip = "AgentPing — nothing pending"
+                accessibilityDescription = "AgentPing, nothing pending"
             } else {
                 // Prefer an alert that actually needs a decision over a
                 // "finished" notification, so a waiting permission stays visible.
@@ -149,10 +205,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 button.image = adjustStatusImage(statusImage(for: latest))
                 button.title = ""
                 button.contentTintColor = nil
-                button.toolTip = count == 1
-                    ? "AgentPing — \(latest.source): \(latest.title)"
-                    : "AgentPing — \(count) waiting (latest: \(latest.source))"
+                accessibilityDescription = count == 1
+                    ? "AgentPing, \(latest.source): \(latest.title)"
+                    : "AgentPing, \(count) waiting (latest: \(latest.source))"
             }
+            // Keep the status item free of a hover tooltip: macOS pops up the
+            // tooltip window whenever the pointer briefly crosses the icon in
+            // the menu bar. The menu and VoiceOver still get the description.
+            button.toolTip = nil
+            button.setAccessibilityLabel(accessibilityDescription)
             button.imagePosition = .imageOnly
             updateCountDot(count: count, in: button)
         }
@@ -327,6 +388,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         durationItem.submenu = durationMenu
         menu.addItem(durationItem)
+
+        addItem(menu, "Reply from Banner", #selector(toggleReplyEnabled), enabled: true,
+                state: Settings.shared.replyEnabled)
 
         let previewItem = NSMenuItem(title: "Answer Preview", action: nil, keyEquivalent: "")
         let previewMenu = NSMenu()
@@ -596,6 +660,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc private func setBannerDuration(_ sender: NSMenuItem) {
         guard let seconds = sender.representedObject as? Double else { return }
         Settings.shared.bannerSeconds = seconds
+        refreshUI()
+    }
+
+    @objc private func toggleReplyEnabled() {
+        Settings.shared.replyEnabled.toggle()
         refreshUI()
     }
 

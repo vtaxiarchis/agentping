@@ -8,6 +8,8 @@ final class BannerState: ObservableObject {
     @Published var extraCount: Int
     @Published var progress: Double
     @Published var isPaused: Bool
+    @Published var replyText: String = ""
+    @Published var replyFocused: Bool = false
 
     init(alert: PendingAlert, extraCount: Int = 0, progress: Double = 1, isPaused: Bool = false) {
         self.alert = alert
@@ -23,6 +25,17 @@ final class BannerState: ObservableObject {
 /// bottom.
 final class BannerController {
     var actionHandler: ((PendingAlert, BannerAction) -> Void)?
+    /// Handles the banner's inline reply. Returns true when the reply was
+    /// accepted and the banner can close; false keeps the banner up so the
+    /// user can retry or copy their text.
+    var replyHandler: ((PendingAlert, String) -> Bool)?
+
+    /// A key-capable borderless panel so the reply text field can receive
+    /// keystrokes without activating AgentPing or hiding the terminal.
+    private final class BannerPanel: NSPanel {
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { false }
+    }
 
     private var panel: NSPanel?
     private var hosting: NSHostingView<BannerView>?
@@ -33,6 +46,7 @@ final class BannerController {
     private var total: TimeInterval = 0
     private var lastTick: Date?
     private var hoverPaused = false
+    private var editingPaused = false
 
     private let width: CGFloat = 440
 
@@ -40,8 +54,16 @@ final class BannerController {
         assert(Thread.isMainThread)
 
         if panel != nil, let state {
+            let differentAlert = state.alert.id != alert.id
             state.alert = alert
             state.extraCount += 1
+            if differentAlert {
+                // Never carry a half-typed reply from the previous alert over
+                // to a new one.
+                state.replyText = ""
+                state.replyFocused = false
+                editingPaused = false
+            }
             Log.write("banner grouped: +\(alert.source) (\(state.extraCount + 1) pending)")
             startCountdown(seconds: seconds)
             relayout(afterLayout: true)
@@ -59,7 +81,9 @@ final class BannerController {
         let hosting = NSHostingView(rootView: BannerView(
             state: state,
             onFocus: { [weak self] in self?.focusCurrent() },
-            onDismiss: { [weak self] in self?.dismissCurrent() },
+            onDismiss: { [weak self] in self?.dismissByUser() },
+            onReply: { [weak self] text in self?.replyCurrent(text) },
+            onEditingChanged: { [weak self] editing in self?.setEditing(editing) },
             onHover: { [weak self] inside in self?.setHover(inside) }
         ))
         self.hosting = hosting
@@ -77,7 +101,10 @@ final class BannerController {
         )
         let start = end.offsetBy(dx: 0, dy: 16)
 
-        let panel = NSPanel(
+        hoverPaused = false
+        editingPaused = false
+
+        let panel = BannerPanel(
             contentRect: start,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -210,20 +237,31 @@ final class BannerController {
 
     private func setHover(_ inside: Bool) {
         guard panel != nil else { return }
-        if inside {
-            guard !hoverPaused else { return }
-            hoverPaused = true
+        hoverPaused = inside
+        updatePause()
+    }
+
+    private func setEditing(_ editing: Bool) {
+        guard panel != nil else { return }
+        editingPaused = editing
+        updatePause()
+    }
+
+    /// The countdown pauses while the pointer is over the banner or while the
+    /// reply field is focused, and resumes once both are false.
+    private func updatePause() {
+        let paused = hoverPaused || editingPaused
+        state?.isPaused = paused
+        if paused {
             countdownTimer?.invalidate()
             countdownTimer = nil
             lastTick = nil
-        } else if hoverPaused {
-            hoverPaused = false
+        } else if countdownTimer == nil, panel != nil {
             lastTick = Date()
             countdownTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 self?.tick()
             }
         }
-        state?.isPaused = hoverPaused
     }
 
     // MARK: - Actions
@@ -234,9 +272,30 @@ final class BannerController {
         dismissCurrent()
     }
 
+    /// Explicit Dismiss button: hide the banner and clear the pending alert.
+    private func dismissByUser() {
+        guard let state else { return }
+        actionHandler?(state.alert, .dismiss)
+        dismissCurrent()
+    }
+
+    private func replyCurrent(_ text: String) {
+        guard let state, let replyHandler else { return }
+        guard BannerReply.normalize(text) != nil else { return }
+        guard replyHandler(state.alert, text) else {
+            // Keep the banner (and the typed text) visible so the user can
+            // grant Accessibility or copy the reply elsewhere.
+            return
+        }
+        dismissCurrent()
+    }
+
     func dismissCurrent() {
         countdownTimer?.invalidate()
         countdownTimer = nil
+        hoverPaused = false
+        editingPaused = false
+        lastTick = nil
         guard let panel else { return }
         self.panel = nil
 

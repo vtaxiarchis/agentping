@@ -18,8 +18,22 @@ final class AlertCenter {
 
     private init() {
         banner.actionHandler = { [weak self] alert, action in
-            guard let self, action == .focus else { return }
-            self.focus(alert)
+            guard let self else { return }
+            switch action {
+            case .focus:
+                self.focus(alert)
+            case .dismiss:
+                self.remove(alert.id)
+            }
+        }
+        banner.replyHandler = { [weak self] alert, text in
+            guard let self else { return false }
+            guard ReplySender.shared.send(text, to: alert,
+                                          fallbackBundleID: self.lastTerminalBundleID) else {
+                return false
+            }
+            self.remove(alert.id)
+            return true
         }
     }
 
@@ -153,7 +167,9 @@ final class AlertCenter {
         // notification silently. Uniform mode: let the notification play the
         // system default sound, matching the original single-sound behaviour.
         content.sound = (settings.soundEnabled && settings.soundMode == .uniform) ? .default : nil
+        content.categoryIdentifier = NotificationActionID.category
         content.userInfo = [
+            "alertID": alert.id.uuidString,
             "source": alert.source,
             "bundleID": alert.bundleID ?? "",
             "termProgram": alert.termProgram ?? "",
@@ -199,6 +215,14 @@ final class AlertCenter {
     func focus(_ alert: PendingAlert) {
         TerminalFocuser.focus(alert, fallbackBundleID: lastTerminalBundleID)
         remove(alert.id)
+    }
+
+    /// Silences alerts for `interval` and clears the alert whose notification
+    /// action was used. Mirrors the menu's one-hour snooze.
+    func snooze(_ id: UUID, for interval: TimeInterval = 3600) {
+        settings.snoozeUntil = Date().addingTimeInterval(interval)
+        remove(id)
+        Log.write("snoozed for \(Int(interval / 60))m")
     }
 
     func remove(_ id: UUID) {

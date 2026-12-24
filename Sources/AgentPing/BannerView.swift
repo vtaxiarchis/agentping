@@ -11,6 +11,8 @@ struct BannerView: View {
     @ObservedObject var state: BannerState
     let onFocus: () -> Void
     let onDismiss: () -> Void
+    let onReply: (String) -> Void
+    let onEditingChanged: (Bool) -> Void
     let onHover: (Bool) -> Void
 
     private let cardWidth: CGFloat = 440
@@ -24,6 +26,9 @@ struct BannerView: View {
         VStack(spacing: 0) {
             mainContent
             divider
+            if showsReplyField {
+                replyField
+            }
             footer
             countdownBar
         }
@@ -33,7 +38,100 @@ struct BannerView: View {
         .overlay(cardBorder)
         .overlay(hoverGlow)
         .onHover(perform: onHover)
+        .onChange(of: state.alert.id) { _ in
+            resetReplyField()
+        }
+        .onChange(of: showsReplyField) { shows in
+            if !shows { resetReplyField() }
+        }
         .help("Click to bring the terminal forward")
+    }
+
+    // MARK: - Reply
+
+    private var showsReplyField: Bool {
+        Settings.shared.replyEnabled && state.alert.kind.supportsBannerReply
+    }
+
+    private var trimmedReply: String {
+        state.replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var replyField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(accent)
+
+            ReplyTextField(
+                text: $state.replyText,
+                placeholder: "Reply to \(state.alert.source)…",
+                accessibilityLabel: "Reply to \(state.alert.source)",
+                onSubmit: submitReply,
+                onFocusChange: { focused in
+                    state.replyFocused = focused
+                    onEditingChanged(focused)
+                }
+            )
+            .frame(height: 20)
+            .id(state.alert.id)
+
+            if !trimmedReply.isEmpty {
+                Button(action: submitReply) {
+                    HStack(spacing: 3) {
+                        Text("Send")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Image(systemName: "return")
+                            .font(.system(size: 8, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(openFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(BannerButtonStyle())
+                .help("Focus the tab, paste your reply and press Return")
+                .accessibilityLabel("Send reply")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(state.replyFocused ? 0.075 : 0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    state.replyFocused ? accent.opacity(0.55) : Color.primary.opacity(0.10),
+                    lineWidth: 1
+                )
+        )
+        .padding(.horizontal, 16)
+        .padding(.top, 9)
+        .animation(.easeInOut(duration: 0.14), value: state.replyFocused)
+    }
+
+    private func submitReply() {
+        guard let text = BannerReply.normalize(state.replyText) else { return }
+        state.replyFocused = false
+        onEditingChanged(false)
+        onReply(text)
+    }
+
+    private func resetReplyField() {
+        state.replyText = ""
+        if state.replyFocused {
+            state.replyFocused = false
+            onEditingChanged(false)
+        }
     }
 
     // MARK: - Content
@@ -388,5 +486,83 @@ private struct SourceBadge: View {
             .offset(x: 3, y: 3)
         }
         .frame(width: 46, height: 46)
+    }
+}
+
+
+/// AppKit-backed text field for the banner reply. NSTextField gives us exact
+/// control over Return-to-send, focus tracking for pausing the countdown, and
+/// first-responder behavior inside a non-activating panel.
+private struct ReplyTextField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let accessibilityLabel: String
+    let onSubmit: () -> Void
+    let onFocusChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = NSFont.systemFont(ofSize: 12)
+        field.placeholderString = placeholder
+        field.lineBreakMode = .byTruncatingTail
+        field.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        field.setAccessibilityLabel(accessibilityLabel)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.stringValue != text {
+            field.stringValue = text
+        }
+        field.placeholderString = placeholder
+        field.setAccessibilityLabel(accessibilityLabel)
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: ReplyTextField
+
+        init(_ parent: ReplyTextField) {
+            self.parent = parent
+        }
+
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            parent.onFocusChange(true)
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            parent.onFocusChange(false)
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            parent.text = field.stringValue
+        }
+
+        func control(_ control: NSControl,
+                     textView: NSTextView,
+                     doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                control.window?.makeFirstResponder(nil)
+                return true
+            }
+            return false
+        }
     }
 }

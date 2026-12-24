@@ -18,6 +18,7 @@ final class SettingsModel: ObservableObject {
     }
     @Published var onlyWhenUnfocused: Bool { didSet { Settings.shared.onlyWhenUnfocused = onlyWhenUnfocused } }
     @Published var bannerSeconds: Double { didSet { Settings.shared.bannerSeconds = bannerSeconds } }
+    @Published var replyEnabled: Bool { didSet { Settings.shared.replyEnabled = replyEnabled } }
     @Published var answerStyle: AnswerStyle { didSet { Settings.shared.answerStyle = answerStyle } }
     @Published var notificationStyle: NotificationStyle { didSet { Settings.shared.notificationStyle = notificationStyle } }
     @Published var idleIcon: IdleIcon { didSet { Settings.shared.idleIcon = idleIcon } }
@@ -40,6 +41,7 @@ final class SettingsModel: ObservableObject {
         soundMode = s.soundMode
         onlyWhenUnfocused = s.onlyWhenUnfocused
         bannerSeconds = s.bannerSeconds
+        replyEnabled = s.replyEnabled
         answerStyle = s.answerStyle
         notificationStyle = s.notificationStyle
         idleIcon = s.idleIcon
@@ -62,6 +64,7 @@ final class SettingsModel: ObservableObject {
         soundMode = .distinct
         onlyWhenUnfocused = true
         bannerSeconds = 10
+        replyEnabled = true
         answerStyle = .firstLine
         notificationStyle = .system
         idleIcon = .agentping
@@ -144,6 +147,8 @@ struct SettingsView: View {
                         ForEach(AnswerStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.menu)
+
+                    Toggle("Reply from banner", isOn: $model.replyEnabled)
                 } header: {
                     Text("Floating banner")
                 }
