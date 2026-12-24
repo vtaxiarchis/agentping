@@ -190,6 +190,23 @@ final class AgentPingTests: XCTestCase {
         XCTAssertNil(TerminalFocusData.warpSessionURL(nil))
     }
 
+    func testITermSessionUUIDNormalization() {
+        let uuid = "0e4dc287-7da4-4488-a0d3-cf31b98e6937"
+        let upper = uuid.uppercased()
+        // Full ITERM_SESSION_ID (window/tab/pane prefix + UUID) and bare UUID
+        // from AppleScript's `unique ID` normalize to the same value.
+        XCTAssertEqual(TerminalFocusData.itermSessionUUID("w0t1p0:\(uuid)"), upper)
+        XCTAssertEqual(TerminalFocusData.itermSessionUUID("w0t1p2:\(upper)"), upper)
+        XCTAssertEqual(TerminalFocusData.itermSessionUUID(uuid), upper)
+        XCTAssertEqual(TerminalFocusData.itermSessionUUID("  \(uuid)  "), upper)
+        XCTAssertNil(TerminalFocusData.itermSessionUUID(nil))
+        XCTAssertNil(TerminalFocusData.itermSessionUUID(""))
+        XCTAssertNil(TerminalFocusData.itermSessionUUID("w0t1p0:not-a-uuid"))
+        XCTAssertNil(TerminalFocusData.itermSessionUUID("w0t1p0:0E4DC287-7DA4-4488-A0D3-CF31B98E693"))
+        XCTAssertNil(TerminalFocusData.itermSessionUUID("w0t1p0:0E4DC287-7DA4-4488-A0D3-CF31B98E6937\" & do shell script \"x"))
+        XCTAssertNil(TerminalFocusData.itermSessionUUID(String(repeating: "a", count: 200)))
+    }
+
     func testKittyListenOnValidation() {
         XCTAssertEqual(TerminalFocusData.kittyListenOn("unix:/tmp/kitty-123"), "unix:/tmp/kitty-123")
         XCTAssertEqual(TerminalFocusData.kittyListenOn("tcp:localhost:12345"), "tcp:localhost:12345")
@@ -277,6 +294,176 @@ final class AgentPingTests: XCTestCase {
         let alert = PendingAlert(kind: .done, source: "OpenCode", title: "Finished", message: "Done")
         let entry = HistoryEntry(alert: alert)
         XCTAssertEqual(entry.alertKind, .done)
+    }
+
+    // MARK: - Banner replies
+
+    func testBannerReplyEligibility() {
+        XCTAssertTrue(AlertKind.question.supportsBannerReply)
+        XCTAssertTrue(AlertKind.idle.supportsBannerReply)
+        XCTAssertFalse(AlertKind.permission.supportsBannerReply)
+        XCTAssertFalse(AlertKind.done.supportsBannerReply)
+        XCTAssertFalse(AlertKind.info.supportsBannerReply)
+    }
+
+    func testBannerReplyNormalization() {
+        XCTAssertNil(BannerReply.normalize(""))
+        XCTAssertNil(BannerReply.normalize("   \n\t  "))
+        XCTAssertEqual(BannerReply.normalize("  yes  "), "yes")
+        XCTAssertEqual(BannerReply.normalize("line one\nline two"), "line one line two")
+        XCTAssertEqual(BannerReply.normalize("first\r\n\nsecond"), "first second")
+        let long = String(repeating: "x", count: BannerReply.maxLength + 25)
+        let normalized = BannerReply.normalize(long)
+        XCTAssertEqual(normalized?.count, BannerReply.maxLength)
+        XCTAssertEqual(BannerReply.normalize(long), String(repeating: "x", count: BannerReply.maxLength))
+    }
+
+    // MARK: - One-click hook installer
+
+    private func makeHookTestEnvironment() throws -> (root: URL, home: URL, adapters: URL) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("agentping-hooktest-\(UUID().uuidString)", isDirectory: true)
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        let adapters = root.appendingPathComponent("adapters", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+        try fm.createDirectory(at: adapters.appendingPathComponent("opencode/agentping"),
+                               withIntermediateDirectories: true)
+        try Data("#!/bin/bash\nexit 0\n".utf8).write(to: adapters.appendingPathComponent("agentping"))
+        try Data("#!/bin/bash\nexit 0\n".utf8).write(to: adapters.appendingPathComponent("agentping-hook"))
+        try Data("export default {}\n".utf8).write(
+            to: adapters.appendingPathComponent("opencode/agentping/index.ts")
+        )
+        return (root, home, adapters)
+    }
+
+    func testHookInstallerInstallStatusAndUninstall() throws {
+        let env = try makeHookTestEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.root) }
+        let fm = FileManager.default
+        let home = env.home
+
+        // Existing user settings and an unrelated hook must survive untouched.
+        let claudeDir = home.appendingPathComponent(".claude")
+        try fm.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        let settingsURL = claudeDir.appendingPathComponent("settings.json")
+        let original = #"{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Notification":[{"hooks":[{"type":"command","command":"other-tool"}]}]}}"#
+        try Data(original.utf8).write(to: settingsURL)
+
+        let before = HookInstaller.statuses(home: home)
+        XCTAssertEqual(before.map(\.id), ["claude", "copilot", "opencode"])
+        XCTAssertTrue(before[0].cliInstalled)
+        XCTAssertFalse(before[0].hooksInstalled)
+        XCTAssertFalse(before[1].hooksInstalled)
+        XCTAssertFalse(before[2].hooksInstalled)
+
+        try HookInstaller.install("claude", home: home, adaptersDir: env.adapters)
+        try HookInstaller.install("copilot", home: home, adaptersDir: env.adapters)
+        try HookInstaller.install("opencode", home: home, adaptersDir: env.adapters)
+
+        // Binaries installed and executable.
+        for binary in ["agentping", "agentping-hook"] {
+            let path = home.appendingPathComponent(".agentping/bin/\(binary)").path
+            XCTAssertTrue(fm.isExecutableFile(atPath: path), "\(binary) should be executable")
+            let attrs = try fm.attributesOfItem(atPath: path)
+            XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o755)
+        }
+
+        // Claude settings: unrelated keys + other hooks preserved, ours added,
+        // original backed up, permissions tightened.
+        let settingsData = try Data(contentsOf: settingsURL)
+        let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: settingsData) as? [String: Any])
+        XCTAssertNotNil(root["permissions"])
+        let hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
+        let notifications = try XCTUnwrap(hooks["Notification"] as? [[String: Any]])
+        let commands = notifications.flatMap { entry -> [String] in
+            ((entry["hooks"] as? [[String: Any]]) ?? []).compactMap { $0["command"] as? String }
+        }
+        XCTAssertTrue(commands.contains("other-tool"))
+        XCTAssertTrue(commands.contains { $0.contains("agentping-hook") && $0.hasSuffix(" claude") })
+        let stops = try XCTUnwrap(hooks["Stop"] as? [[String: Any]])
+        let stopCommands = stops.flatMap { entry -> [String] in
+            ((entry["hooks"] as? [[String: Any]]) ?? []).compactMap { $0["command"] as? String }
+        }
+        XCTAssertTrue(stopCommands.contains { $0.contains("agentping-hook") && $0.hasSuffix(" claude") })
+        let backupFiles = try fm.contentsOfDirectory(atPath: claudeDir.path)
+            .filter { $0.hasPrefix("settings.json.agentping-backup-") }
+        XCTAssertEqual(backupFiles.count, 1)
+        XCTAssertEqual(try String(contentsOf: claudeDir.appendingPathComponent(backupFiles[0])), original)
+        let settingsAttrs = try fm.attributesOfItem(atPath: settingsURL.path)
+        XCTAssertEqual((settingsAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+
+        // Reinstalling does not duplicate our hooks.
+        try HookInstaller.install("claude", home: home, adaptersDir: env.adapters)
+        let reloaded = try XCTUnwrap(try JSONSerialization.jsonObject(
+            with: Data(contentsOf: settingsURL)) as? [String: Any])
+        let reloadedHooks = try XCTUnwrap(reloaded["hooks"] as? [String: Any])
+        let reloadedNotifications = try XCTUnwrap(reloadedHooks["Notification"] as? [[String: Any]])
+        let agentPingEntries = reloadedNotifications.filter { entry in
+            ((entry["hooks"] as? [[String: Any]]) ?? []).contains {
+                ($0["command"] as? String)?.contains("agentping-hook") == true
+            }
+        }
+        XCTAssertEqual(agentPingEntries.count, 1)
+
+        // Copilot hook JSON.
+        let copilotURL = home.appendingPathComponent(".copilot/hooks/agentping.json")
+        let copilot = try XCTUnwrap(try JSONSerialization.jsonObject(
+            with: Data(contentsOf: copilotURL)) as? [String: Any])
+        XCTAssertEqual(copilot["version"] as? Int, 1)
+        let copilotHooks = try XCTUnwrap(copilot["hooks"] as? [String: Any])
+        let copilotNotification = try XCTUnwrap(copilotHooks["notification"] as? [[String: Any]])
+        XCTAssertTrue((copilotNotification.first?["bash"] as? String)?.contains("agentping-hook") == true)
+
+        // OpenCode plugin copied.
+        let pluginPath = home.appendingPathComponent(".config/opencode/plugins/agentping/index.ts").path
+        XCTAssertEqual(try String(contentsOfFile: pluginPath), "export default {}\n")
+
+        let installed = HookInstaller.statuses(home: home)
+        XCTAssertTrue(installed.allSatisfy(\.hooksInstalled))
+
+        // Uninstall restores user settings without touching the other hook.
+        try HookInstaller.uninstallAll(home: home)
+        let afterData = try Data(contentsOf: settingsURL)
+        let afterRoot = try XCTUnwrap(try JSONSerialization.jsonObject(with: afterData) as? [String: Any])
+        XCTAssertNotNil(afterRoot["permissions"])
+        let afterHooks = try XCTUnwrap(afterRoot["hooks"] as? [String: Any])
+        XCTAssertNil(afterHooks["Stop"])
+        let remaining = try XCTUnwrap(afterHooks["Notification"] as? [[String: Any]])
+        XCTAssertEqual(remaining.count, 1)
+        let remainingCommands = ((remaining[0]["hooks"] as? [[String: Any]]) ?? [])
+            .compactMap { $0["command"] as? String }
+        XCTAssertEqual(remainingCommands, ["other-tool"])
+        XCTAssertFalse(fm.fileExists(atPath: copilotURL.path))
+        XCTAssertFalse(fm.fileExists(atPath: home.appendingPathComponent(".config/opencode/plugins/agentping").path))
+
+        let uninstalled = HookInstaller.statuses(home: home)
+        XCTAssertTrue(uninstalled.allSatisfy { !$0.hooksInstalled })
+    }
+
+    func testHookInstallerRejectsInvalidClaudeSettingsWithoutOverwriting() throws {
+        let env = try makeHookTestEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.root) }
+        let claudeDir = env.home.appendingPathComponent(".claude")
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        let settingsURL = claudeDir.appendingPathComponent("settings.json")
+        let invalid = "{ not valid json"
+        try Data(invalid.utf8).write(to: settingsURL)
+
+        XCTAssertThrowsError(try HookInstaller.install("claude", home: env.home, adaptersDir: env.adapters)) { error in
+            XCTAssertEqual(error as? HookInstallerError, .invalidClaudeSettings)
+        }
+        XCTAssertEqual(try String(contentsOf: settingsURL), invalid)
+    }
+
+    func testHookInstallerReportsMissingAdapters() throws {
+        let env = try makeHookTestEnvironment()
+        defer { try? FileManager.default.removeItem(at: env.root) }
+        let empty = env.root.appendingPathComponent("empty-adapters", isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try HookInstaller.install("claude", home: env.home, adaptersDir: empty)) { error in
+            XCTAssertEqual(error as? HookInstallerError, .missingAdapter("agentping"))
+        }
     }
 
     // MARK: - Contrast

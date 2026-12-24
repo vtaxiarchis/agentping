@@ -41,15 +41,25 @@ enum TerminalFocuser {
         }
     }
 
-    static func focus(_ alert: PendingAlert, fallbackBundleID: String?) {
-        let bundleID = alert.bundleID
+    /// Resolves the terminal app that should receive an alert's focus/reply.
+    static func targetBundleID(for alert: PendingAlert, fallbackBundleID: String?) -> String? {
+        alert.bundleID
             ?? inferBundleID(termProgram: alert.termProgram, explicit: nil)
             ?? fallbackBundleID
+    }
+
+    /// Brings the alert's terminal forward. Returns true when the exact
+    /// tab/session/window was selected (or a deep link was opened) and false
+    /// when only whole-app activation was possible. Callers that paste a reply
+    /// use the return value to avoid typing into the wrong tab.
+    @discardableResult
+    static func focus(_ alert: PendingAlert, fallbackBundleID: String?) -> Bool {
+        let bundleID = targetBundleID(for: alert, fallbackBundleID: fallbackBundleID)
 
         guard let bundleID else {
             Log.write("focus: no terminal bundle id for alert from \(alert.source)")
             NSSound.beep()
-            return
+            return false
         }
 
         // Try to select the exact tab/session/window first. Every branch
@@ -58,26 +68,26 @@ enum TerminalFocuser {
         // declined.
         switch bundleID {
         case "com.googlecode.iterm2":
-            if let sessionID = alert.itermSessionID, selectITermSession(sessionID) { return }
+            if let sessionID = resolveITermSession(for: alert), selectITermSession(sessionID) { return true }
 
         case "com.apple.Terminal":
-            if let tty = alert.tty, selectTerminalTab(tty) { return }
+            if let tty = alert.tty, selectTerminalTab(tty) { return true }
 
         case "com.mitchellh.ghostty":
             // Ghostty 1.3+ AppleScript dictionary (terminals expose `tty`).
-            if let tty = alert.tty, selectGhosttyTerminal(tty) { return }
+            if let tty = alert.tty, selectGhosttyTerminal(tty) { return true }
 
         case "dev.warp.Warp-Stable", "dev.warp.Warp":
             // Recent Warp exports WARP_FOCUS_URL (warp://session/<id>).
             if let url = TerminalFocusData.warpSessionURL(alert.warpFocusURL) {
                 NSWorkspace.shared.open(url)
-                return
+                return true
             }
 
         case "com.github.wez.wezterm":
             if let pane = TerminalFocusData.numericID(alert.weztermPane), selectWezTermPane(pane) {
                 activate(bundleID)
-                return
+                return true
             }
 
         case "net.kovidgoyal.kitty":
@@ -85,19 +95,20 @@ enum TerminalFocuser {
                let listenOn = TerminalFocusData.kittyListenOn(alert.kittyListenOn),
                selectKittyWindow(windowID, listenOn: listenOn) {
                 activate(bundleID)
-                return
+                return true
             }
 
         case "org.alacritty":
             // Alacritty has no tabs and no scripting API. Best-effort window
             // focus via Accessibility when there is a unique cwd match.
-            if let cwd = alert.cwd, focusAlacrittyWindow(cwd: cwd, bundleID: bundleID) { return }
+            if let cwd = alert.cwd, focusAlacrittyWindow(cwd: cwd, bundleID: bundleID) { return true }
 
         default:
             break
         }
 
         activate(bundleID)
+        return false
     }
 
     private static func activate(_ bundleID: String) {
@@ -155,9 +166,11 @@ enum TerminalFocuser {
             return current == tty
 
         case "com.googlecode.iterm2":
-            guard let itermSessionID, !itermSessionID.isEmpty else { return nil }
-            guard let current = currentITermSessionID() else { return nil }
-            return current == itermSessionID
+            guard let target = TerminalFocusData.itermSessionUUID(itermSessionID),
+                  let current = TerminalFocusData.itermSessionUUID(currentITermSessionID()) else {
+                return nil
+            }
+            return current == target
 
         case "com.mitchellh.ghostty":
             guard let tty, !tty.isEmpty else { return nil }
@@ -212,6 +225,125 @@ enum TerminalFocuser {
 
     // MARK: - iTerm2
 
+    /// Returns the iTerm2 session that should receive focus for `alert`.
+    ///
+    /// Hooks normally carry the right `ITERM_SESSION_ID`, but OpenCode's
+    /// long-lived background service keeps the environment of whichever
+    /// terminal started it — after the TUI moves to a new iTerm window/tab the
+    /// alert's session UUID can be stale. In that case, locate the iTerm
+    /// session whose TTY is running the OpenCode TUI for the alert's working
+    /// directory and use it instead.
+    static func resolveITermSession(for alert: PendingAlert) -> String? {
+        let sessions = listITermSessions()
+        guard !sessions.isEmpty else { return nil }
+
+        let reported = TerminalFocusData.itermSessionUUID(alert.itermSessionID)
+        if let reported, sessions.contains(where: { $0.uuid == reported }) {
+            return reported
+        }
+
+        // Only auto-heal OpenCode alerts, whose plugin runs in a long-lived
+        // service process. Other hooks execute inside the terminal tab itself.
+        guard alert.source.caseInsensitiveCompare("OpenCode") == .orderedSame else {
+            return reported
+        }
+
+        let opencodeSessions = sessions.compactMap { session -> (String, String?)? in
+            guard let pid = opencodeTUIPid(onTTY: session.tty) else { return nil }
+            return (session.uuid, processCwd(pid: pid))
+        }
+        guard !opencodeSessions.isEmpty else { return reported }
+
+        if let cwd = alert.cwd.map(normalizePath) {
+            let exact = opencodeSessions.filter { $0.1.map(normalizePath) == cwd }.map(\.0)
+            if exact.count == 1 {
+                Log.write("focus: resolved stale iTerm session to \(exact[0]) by cwd")
+                return exact[0]
+            }
+        }
+        // No cwd match (or ambiguous): only fall back when there is a single
+        // OpenCode TUI session in iTerm.
+        if opencodeSessions.count == 1 {
+            Log.write("focus: resolved stale iTerm session to \(opencodeSessions[0].0) (only OpenCode TUI)")
+            return opencodeSessions[0].0
+        }
+        return reported
+    }
+
+    private static func listITermSessions() -> [(uuid: String, tty: String)] {
+        guard let raw = runAppleScriptString("""
+        tell application "iTerm2"
+            set out to ""
+            repeat with w in (every window)
+                try
+                    repeat with t in (every tab of w)
+                        try
+                            repeat with s in (every session of t)
+                                try
+                                    set out to out & (unique ID of s) & "|" & (tty of s) & linefeed
+                                end try
+                            end repeat
+                        end try
+                    end repeat
+                end try
+            end repeat
+            return out
+        end tell
+        """) else { return [] }
+        var result: [(uuid: String, tty: String)] = []
+        for line in raw.split(separator: "\n", omittingEmptySubsequences: true) {
+            let parts = line.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            let uuid = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let tty = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if TerminalFocusData.itermSessionUUID(uuid) != nil, !tty.isEmpty {
+                result.append((uuid, tty))
+            }
+        }
+        return result
+    }
+
+    /// Finds a process named `opencode` (the TUI, not the headless service)
+    /// attached to the given TTY.
+    private static func opencodeTUIPid(onTTY ttyPath: String) -> String? {
+        let tty = ttyPath.hasPrefix("/dev/") ? String(ttyPath.dropFirst(5)) : ttyPath
+        guard !tty.isEmpty,
+              let result = runProcess("/bin/ps", ["-t", tty, "-o", "pid=,command="]) else {
+            return nil
+        }
+        for line in result.stdout.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let space = trimmed.firstIndex(where: { $0 == " " || $0 == "\t" }) else { continue }
+            let pid = String(trimmed[..<space])
+            let command = String(trimmed[space...]).trimmingCharacters(in: .whitespaces)
+            let tokens = command.split(separator: " ").map(String.init)
+            guard let executable = tokens.first else { continue }
+            let base = (executable as NSString).lastPathComponent.lowercased()
+            if base == "opencode" || base == "opencode-tui" {
+                return pid
+            }
+        }
+        return nil
+    }
+
+    private static func processCwd(pid: String) -> String? {
+        guard let result = runProcess("/usr/sbin/lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"]),
+              result.status == 0 else {
+            return nil
+        }
+        for line in result.stdout.split(separator: "\n") where line.hasPrefix("n") {
+            let path = String(line.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !path.isEmpty { return path }
+        }
+        return nil
+    }
+
+    private static func normalizePath(_ path: String) -> String {
+        var value = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.count > 1 && value.hasSuffix("/") { value.removeLast() }
+        return URL(fileURLWithPath: value).resolvingSymlinksInPath().path
+    }
+
     private static func currentITermSessionID() -> String? {
         runAppleScriptString("""
         tell application "iTerm2"
@@ -223,26 +355,43 @@ enum TerminalFocuser {
     }
 
     private static func selectITermSession(_ sessionID: String) -> Bool {
-        let safe = sanitizeForAppleScript(sessionID)
+        // iTerm2's ITERM_SESSION_ID is `w0t1p0:<UUID>` while AppleScript's
+        // `unique ID` is the bare UUID; match on the normalized UUID. Snapshot
+        // each level and tolerate transient Invalid index errors while iTerm2
+        // windows/tabs are being rearranged.
+        guard let uuid = TerminalFocusData.itermSessionUUID(sessionID) else {
+            Log.write("focus: invalid iTerm session id")
+            return false
+        }
+        let safe = sanitizeForAppleScript(uuid)
         let source = """
         tell application "iTerm2"
-            repeat with w in windows
-                repeat with t in tabs of w
-                    repeat with s in sessions of t
-                        if unique ID of s is "\(safe)" then
-                            select w
-                            tell w to select t
-                            tell s to select
-                            activate
-                            return true
-                        end if
+            repeat with w in (every window)
+                try
+                    repeat with t in (every tab of w)
+                        try
+                            repeat with s in (every session of t)
+                                try
+                                    set sid to (unique ID of s) as text
+                                    if sid is "\(safe)" or sid ends with (":" & "\(safe)") then
+                                        select w
+                                        tell w to select t
+                                        tell s to select
+                                        activate
+                                        return true
+                                    end if
+                                end try
+                            end repeat
+                        end try
                     end repeat
-                end repeat
+                end try
             end repeat
         end tell
         return false
         """
-        return runAppleScript(source)
+        let ok = runAppleScript(source)
+        if !ok { Log.write("focus: iTerm2 session \(safe) not found") }
+        return ok
     }
 
     // MARK: - Ghostty (AppleScript, 1.3+)

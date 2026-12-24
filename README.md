@@ -71,9 +71,23 @@ that tell it when something needs your attention.
   folder chip, gradient countdown bar that pauses on hover (with a **Paused**
   chip), grouped "+N more" alerts, explicit **Open** / **Dismiss** buttons, and
   a snappy slide-in.
+- **Reply from a banner** — for question and idle alerts, type a short reply
+  directly in the banner and press Return or **Send**. OpenCode replies are
+  delivered through OpenCode's own API to the exact session that raised the
+  alert; Claude Code / Copilot CLI alerts focus the exact terminal tab, paste
+  the reply and press Return. Can be turned off under **Reply from Banner** or
+  in Settings.
+- **Native notification actions** — **Open**, **Dismiss** and **Snooze 1h**
+  buttons right on Notification Center alerts.
+- **One-click hook setup** — the Setup window detects Claude Code, Copilot CLI
+  and OpenCode, shows whether each CLI and its hooks are installed, and can
+  install, reinstall or uninstall them (or **Install All**) without
+  copy-pasting anything.
+- **Shortcuts & Spotlight actions** — App Intents for **Test Alert**, **Jump to
+  Latest Alert**, **Toggle Do Not Disturb** and **Mute CLI**.
 - **Native Settings window** — grouped preferences with a live sound preview,
-  minute-precision quiet hours, snooze, live idle-icon preview, and the global
-  hotkey toggle.
+  minute-precision quiet hours, snooze, reply toggle, live idle-icon preview,
+  and the global hotkey toggle.
 
 ---
 
@@ -114,7 +128,9 @@ cd AgentPing
 ```
 
 The app only listens; your agents won't reach it until the hooks are in place.
-If you installed via Homebrew or a downloaded build, add them with:
+If you installed via Homebrew or a downloaded build, open
+**Setup Instructions…** in the menu bar and use the one-click **Install All** /
+per-CLI **Install** buttons, or run:
 
 ```bash
 cd path/to/AgentPing && ./scripts/install-hooks.sh
@@ -246,7 +262,8 @@ Click the menu bar icon to:
 - **Banner Duration** (5 / 10 / 20 s)
 - **Idle Icon** (AgentPing / Terminal / Bolt / Radiowaves / Bell / Eye / Waveform)
 - **Answer Preview** (First line / Summary)
-- **Setup Instructions…** (a copy-paste guide)
+- **Reply from Banner** (turn inline replies on/off)
+- **Setup Instructions…** (one-click hook installer, plus copy-paste setup snippets)
 - **Check for Updates…** (manual) · **Check for Updates Automatically** (daily on launch)
 
 Settings are stored in `UserDefaults` (`com.vtaxiarchis.agentping`).
@@ -254,6 +271,26 @@ Settings are stored in `UserDefaults` (`com.vtaxiarchis.agentping`).
 ---
 
 ## Customization
+
+### Reply from banner
+
+For **question** and **idle** alerts the floating banner shows a reply field.
+Type a short answer and press Return (or click **Send**):
+
+- **OpenCode** — replies are sent with `opencode api session.prompt` using the
+  alert's session ID, so they always land in the session that raised the alert
+  even when several OpenCode sessions are open.
+- **Claude Code / Copilot CLI** — AgentPing focuses the exact terminal tab,
+  pastes the reply and presses Return. On macOS 27.3+ this needs permission
+  under **System Settings → Privacy & Security → System & App Protection
+  Override** (either **Choose Apps** limited to your terminal apps, or
+  **Override System Protections**). With a limited grant, set the terminal to
+  **At Any Time** to avoid repeat prompts. Earlier macOS versions use the
+  **Accessibility** pane.
+- Replies are single-line (newlines are folded into spaces) and the previous
+  clipboard contents are restored afterwards.
+- To disable reply fields entirely, uncheck **Reply from Banner** in the menu or
+  **Settings → Floating banner → Reply from banner**.
 
 ### Notification style
 
@@ -286,6 +323,13 @@ so an opaque image renders as a block. (Logos from
 "Finished" notifications show either the **first line** of the answer or an
 **offline extractive summary** (Apple NaturalLanguage). Apple's sentence model
 downloads once the first time you pick Summary; after that it's fully offline.
+
+### Shortcuts & App Intents
+
+Four actions are exposed to Shortcuts, Spotlight and Siri:
+**Test Alert**, **Jump to Latest Alert**, **Toggle Do Not Disturb**, and
+**Mute CLI** (Claude Code / Copilot CLI / OpenCode). They run in the background
+without opening the app.
 
 ---
 
@@ -401,8 +445,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a

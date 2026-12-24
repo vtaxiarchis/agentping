@@ -98,6 +98,13 @@ final class Settings {
         set { defaults.set(newValue, forKey: "hotKeyEnabled"); onChange?() }
     }
 
+    /// Whether the floating banner shows the inline reply field and allows
+    /// sending replies to the waiting agent.
+    var replyEnabled: Bool {
+        get { defaults.object(forKey: "replyEnabled") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "replyEnabled"); onChange?() }
+    }
+
     var bannerSeconds: Double {
         get {
             let value = defaults.object(forKey: "bannerSeconds") as? Double ?? 10

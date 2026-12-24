@@ -36,6 +36,25 @@ public enum TerminalFocusData {
         return components.url
     }
 
+    /// Normalizes an iTerm2 session identifier to the bare uppercase UUID.
+    ///
+    /// iTerm2 exports `ITERM_SESSION_ID` as `w0t1p0:<UUID>` (window/tab/pane
+    /// prefix + UUID), but AppleScript's `unique ID` property returns just the
+    /// UUID. Comparing the raw strings never matched, so both forms are
+    /// reduced to the UUID before selecting or comparing sessions.
+    public static func itermSessionUUID(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.count <= 128 else { return nil }
+        let suffix = value.split(separator: ":", omittingEmptySubsequences: false).last.map(String.init) ?? value
+        guard suffix.count == 36 else { return nil }
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF-")
+        guard suffix.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        let parts = suffix.split(separator: "-", omittingEmptySubsequences: false).map(\.count)
+        guard parts == [8, 4, 4, 4, 12] else { return nil }
+        return suffix.uppercased()
+    }
+
     /// A kitty remote-control listen address (`unix:...` or `tcp:...`).
     public static func kittyListenOn(_ raw: String?) -> String? {
         guard let raw else { return nil }
