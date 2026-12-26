@@ -77,8 +77,10 @@ that tell it when something needs your attention.
   alert; Claude Code / Copilot CLI alerts focus the exact terminal tab, paste
   the reply and press Return. Can be turned off under **Reply from Banner** or
   in Settings.
-- **Native notification actions** — **Open**, **Dismiss** and **Snooze 1h**
-  buttons right on Notification Center alerts.
+- **Native notification actions** — **Reply**, **Open**, **Dismiss** and
+  **Snooze 1h** right on Notification Center alerts. Question and idle alerts
+  accept a text reply from Notification Center without opening the banner,
+  using the same routing as banner replies.
 - **One-click hook setup** — the Setup window detects Claude Code, Copilot CLI
   and OpenCode, shows whether each CLI and its hooks are installed, and can
   install, reinstall or uninstall them (or **Install All**) without
@@ -289,6 +291,11 @@ Type a short answer and press Return (or click **Send**):
   **Accessibility** pane.
 - Replies are single-line (newlines are folded into spaces) and the previous
   clipboard contents are restored afterwards.
+- **Native Notification Center replies** — question and idle alerts also get a
+  text-input **Reply** action (type an answer and press **Send**). It uses the
+  same `ReplySender` routing as the banner: OpenCode API by session ID, or
+  exact-tab focus + paste for Claude Code / Copilot CLI. The action is not
+  shown on notifications posted while replies are disabled.
 - To disable reply fields entirely, uncheck **Reply from Banner** in the menu or
   **Settings → Floating banner → Reply from banner**.
 
@@ -445,8 +452,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a

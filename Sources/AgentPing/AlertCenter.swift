@@ -27,13 +27,7 @@ final class AlertCenter {
             }
         }
         banner.replyHandler = { [weak self] alert, text in
-            guard let self else { return false }
-            guard ReplySender.shared.send(text, to: alert,
-                                          fallbackBundleID: self.lastTerminalBundleID) else {
-                return false
-            }
-            self.remove(alert.id)
-            return true
+            self?.reply(to: alert, text: text) ?? false
         }
     }
 
@@ -167,10 +161,19 @@ final class AlertCenter {
         // notification silently. Uniform mode: let the notification play the
         // system default sound, matching the original single-sound behaviour.
         content.sound = (settings.soundEnabled && settings.soundMode == .uniform) ? .default : nil
-        content.categoryIdentifier = NotificationActionID.category
+        // Only question/idle alerts show the native Reply text-input action,
+        // and only while inline replies are enabled in Settings/menu.
+        let canReply = settings.replyEnabled && alert.kind.supportsBannerReply
+        content.categoryIdentifier = canReply
+            ? NotificationActionID.replyCategory
+            : NotificationActionID.category
         content.userInfo = [
             "alertID": alert.id.uuidString,
             "source": alert.source,
+            "kind": alert.kind.rawValue,
+            "title": alert.title,
+            "message": alert.message,
+            "sessionID": alert.sessionID ?? "",
             "bundleID": alert.bundleID ?? "",
             "termProgram": alert.termProgram ?? "",
             "itermSessionID": alert.itermSessionID ?? "",
@@ -211,6 +214,20 @@ final class AlertCenter {
     }
 
     // MARK: - Mutations
+
+    /// Sends a reply through the shared `ReplySender` and clears the alert on
+    /// success. Used by both the banner reply field and the native
+    /// notification Reply action.
+    @discardableResult
+    func reply(to alert: PendingAlert, text: String) -> Bool {
+        guard ReplySender.shared.send(text, to: alert,
+                                      fallbackBundleID: lastTerminalBundleID) else {
+            return false
+        }
+        banner.dismissIfShowing(alert.id)
+        remove(alert.id)
+        return true
+    }
 
     func focus(_ alert: PendingAlert) {
         TerminalFocuser.focus(alert, fallbackBundleID: lastTerminalBundleID)
