@@ -84,7 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         Log.write("AgentPing terminated")
     }
 
-    /// Registers Open / Dismiss / Snooze 1h buttons for native notifications.
+    /// Registers Open / Dismiss / Snooze 1h buttons for native notifications,
+    /// plus an inline Reply text-input action for question/idle alerts.
     private func registerNotificationCategories() {
         let open = UNNotificationAction(identifier: NotificationActionID.open,
                                         title: "Open", options: [])
@@ -92,11 +93,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                            title: "Dismiss", options: [])
         let snooze = UNNotificationAction(identifier: NotificationActionID.snooze,
                                           title: "Snooze 1h", options: [])
-        let category = UNNotificationCategory(identifier: NotificationActionID.category,
-                                              actions: [open, dismiss, snooze],
-                                              intentIdentifiers: [],
-                                              options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        let reply = UNTextInputNotificationAction(
+            identifier: NotificationActionID.reply,
+            title: "Reply",
+            options: [],
+            textInputButtonTitle: "Send",
+            textInputPlaceholder: "Reply to the waiting agent…"
+        )
+        let plain = UNNotificationCategory(identifier: NotificationActionID.category,
+                                           actions: [open, dismiss, snooze],
+                                           intentIdentifiers: [],
+                                           options: [])
+        let repliable = UNNotificationCategory(identifier: NotificationActionID.replyCategory,
+                                               actions: [reply, open, dismiss, snooze],
+                                               intentIdentifiers: [],
+                                               options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([plain, repliable])
     }
 
     /// Handles clicks and action buttons on native notifications: Open
@@ -115,6 +127,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let alertID = (info["alertID"] as? String).flatMap { UUID(uuidString: $0) }
 
         switch response.actionIdentifier {
+        case NotificationActionID.reply:
+            let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            guard let replyText = BannerReply.normalize(text) else { return }
+            let alert = liveAlert(id: alertID, info: info)
+            AlertCenter.shared.reply(to: alert, text: replyText)
+            return
         case NotificationActionID.snooze:
             if let alertID {
                 AlertCenter.shared.snooze(alertID)
@@ -136,11 +154,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // Open / default click: use the live pending alert so it is removed
         // from the menu too, or rebuild it from the notification metadata if
         // it has already expired or the app was relaunched.
-        if let alertID, let pending = AlertCenter.shared.alerts.first(where: { $0.id == alertID }) {
-            AlertCenter.shared.focus(pending)
-        } else {
-            AlertCenter.shared.focus(pendingAlert(from: info))
+        AlertCenter.shared.focus(liveAlert(id: alertID, info: info))
+    }
+
+    /// Resolves the live pending alert for a notification, or rebuilds it from
+    /// the notification metadata if it has already expired or the app was
+    /// relaunched since the notification was posted.
+    private func liveAlert(id: UUID?, info: [AnyHashable: Any]) -> PendingAlert {
+        if let id, let pending = AlertCenter.shared.alerts.first(where: { $0.id == id }) {
+            return pending
         }
+        return pendingAlert(from: info)
     }
 
     private func pendingAlert(from info: [AnyHashable: Any]) -> PendingAlert {
@@ -148,10 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             (info[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
         return PendingAlert(
-            kind: .info,
+            kind: value("kind").flatMap { AlertKind(rawValue: $0) } ?? .info,
             source: value("source") ?? "Terminal",
-            title: "",
-            message: "",
+            title: value("title") ?? "",
+            message: value("message") ?? "",
+            sessionID: value("sessionID"),
             cwd: value("cwd"),
             bundleID: value("bundleID"),
             termProgram: value("termProgram"),

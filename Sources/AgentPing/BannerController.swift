@@ -290,6 +290,13 @@ final class BannerController {
         dismissCurrent()
     }
 
+    /// Hides the banner only if it is still showing the given alert (for
+    /// example after replying to the native notification for that alert).
+    func dismissIfShowing(_ alertID: UUID) {
+        guard let state, state.alert.id == alertID, panel != nil else { return }
+        dismissCurrent()
+    }
+
     func dismissCurrent() {
         countdownTimer?.invalidate()
         countdownTimer = nil
