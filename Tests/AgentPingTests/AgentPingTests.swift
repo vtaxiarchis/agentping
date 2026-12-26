@@ -144,6 +144,10 @@ final class AgentPingTests: XCTestCase {
             "x-agentping-wezterm-pane": "7",
             "x-agentping-kitty-window": "42",
             "x-agentping-kitty-listen-on": "unix:/tmp/kitty-123",
+            "x-agentping-tmux-pane": "%3",
+            "x-agentping-tmux-socket": "/private/tmp/tmux-501/default",
+            "x-agentping-zellij-pane": "terminal_4",
+            "x-agentping-zellij-session": "dev-session",
         ]
         let payload = HookPayload.parse(headers: headers, body: Data(), path: "/hook")
         XCTAssertEqual(payload.termProgram, "ghostty")
@@ -152,10 +156,14 @@ final class AgentPingTests: XCTestCase {
         XCTAssertEqual(payload.weztermPane, "7")
         XCTAssertEqual(payload.kittyWindowID, "42")
         XCTAssertEqual(payload.kittyListenOn, "unix:/tmp/kitty-123")
+        XCTAssertEqual(payload.tmuxPane, "%3")
+        XCTAssertEqual(payload.tmuxSocket, "/private/tmp/tmux-501/default")
+        XCTAssertEqual(payload.zellijPane, "terminal_4")
+        XCTAssertEqual(payload.zellijSession, "dev-session")
     }
 
     func testTerminalFocusJSONParsing() {
-        let body = Data(#"{"source":"OpenCode","kind":"idle","termProgram":"WezTerm","bundleID":"com.github.wez.wezterm","weztermPane":7,"warpFocusURL":"warp://session/abc","kittyWindowID":42,"kittyListenOn":"unix:/tmp/kitty-1","tty":"/dev/ttys001"}"#.utf8)
+        let body = Data(#"{"source":"OpenCode","kind":"idle","termProgram":"WezTerm","bundleID":"com.github.wez.wezterm","weztermPane":7,"warpFocusURL":"warp://session/abc","kittyWindowID":42,"kittyListenOn":"unix:/tmp/kitty-1","tty":"/dev/ttys001","tmuxPane":"%7","tmuxSocket":"/tmp/tmux-501/default","zellijPane":"terminal_2","zellijSession":"work"}"#.utf8)
         let payload = HookPayload.parse(headers: [:], body: body, path: "/notify")
         XCTAssertEqual(payload.termProgram, "WezTerm")
         XCTAssertEqual(payload.bundleID, "com.github.wez.wezterm")
@@ -164,6 +172,10 @@ final class AgentPingTests: XCTestCase {
         XCTAssertEqual(payload.kittyWindowID, "42")
         XCTAssertEqual(payload.kittyListenOn, "unix:/tmp/kitty-1")
         XCTAssertEqual(payload.tty, "/dev/ttys001")
+        XCTAssertEqual(payload.tmuxPane, "%7")
+        XCTAssertEqual(payload.tmuxSocket, "/tmp/tmux-501/default")
+        XCTAssertEqual(payload.zellijPane, "terminal_2")
+        XCTAssertEqual(payload.zellijSession, "work")
     }
 
     func testNumericIDValidation() {
@@ -205,6 +217,77 @@ final class AgentPingTests: XCTestCase {
         XCTAssertNil(TerminalFocusData.itermSessionUUID("w0t1p0:0E4DC287-7DA4-4488-A0D3-CF31B98E693"))
         XCTAssertNil(TerminalFocusData.itermSessionUUID("w0t1p0:0E4DC287-7DA4-4488-A0D3-CF31B98E6937\" & do shell script \"x"))
         XCTAssertNil(TerminalFocusData.itermSessionUUID(String(repeating: "a", count: 200)))
+    }
+
+    func testTmuxDataValidation() {
+        XCTAssertEqual(TerminalFocusData.tmuxPaneID("%3"), "%3")
+        XCTAssertEqual(TerminalFocusData.tmuxPaneID("  %12 \n"), "%12")
+        XCTAssertNil(TerminalFocusData.tmuxPaneID(nil))
+        XCTAssertNil(TerminalFocusData.tmuxPaneID("3"))
+        XCTAssertNil(TerminalFocusData.tmuxPaneID("%"))
+        XCTAssertNil(TerminalFocusData.tmuxPaneID("%3; rm -rf /"))
+        XCTAssertNil(TerminalFocusData.tmuxPaneID("%1234567890123"))
+
+        XCTAssertEqual(TerminalFocusData.tmuxSocketPath("/private/tmp/tmux-501/default"),
+                       "/private/tmp/tmux-501/default")
+        XCTAssertEqual(TerminalFocusData.tmuxSocketPath(" /tmp/tmux-501/default "),
+                       "/tmp/tmux-501/default")
+        XCTAssertNil(TerminalFocusData.tmuxSocketPath(nil))
+        XCTAssertNil(TerminalFocusData.tmuxSocketPath("tmp/tmux-501/default"))
+        XCTAssertNil(TerminalFocusData.tmuxSocketPath("/tmp/../etc/passwd"))
+        XCTAssertNil(TerminalFocusData.tmuxSocketPath("/tmp/tmux 501"))
+        XCTAssertNil(TerminalFocusData.tmuxSocketPath("/tmp/tmux\";rm"))
+
+        XCTAssertEqual(TerminalFocusData.tmuxPaneActive(from: "1 1"), true)
+        XCTAssertEqual(TerminalFocusData.tmuxPaneActive(from: "0 1"), false)
+        XCTAssertEqual(TerminalFocusData.tmuxPaneActive(from: "1 0"), false)
+        XCTAssertEqual(TerminalFocusData.tmuxPaneActive(from: "1 1\n"), true)
+        XCTAssertNil(TerminalFocusData.tmuxPaneActive(from: ""))
+        XCTAssertNil(TerminalFocusData.tmuxPaneActive(from: "yes"))
+        XCTAssertNil(TerminalFocusData.tmuxPaneActive(from: "1"))
+    }
+
+    func testZellijDataValidation() {
+        XCTAssertEqual(TerminalFocusData.zellijPaneID("3"), "terminal_3")
+        XCTAssertEqual(TerminalFocusData.zellijPaneID("terminal_12"), "terminal_12")
+        XCTAssertEqual(TerminalFocusData.zellijPaneID("  terminal_7  "), "terminal_7")
+        XCTAssertNil(TerminalFocusData.zellijPaneID(nil))
+        XCTAssertNil(TerminalFocusData.zellijPaneID(""))
+        XCTAssertNil(TerminalFocusData.zellijPaneID("plugin_3"))
+        XCTAssertNil(TerminalFocusData.zellijPaneID("terminal_"))
+        XCTAssertNil(TerminalFocusData.zellijPaneID("3; rm -rf /"))
+        XCTAssertNil(TerminalFocusData.zellijPaneID("12345678901"))
+
+        XCTAssertEqual(TerminalFocusData.zellijSessionName("dev-session"), "dev-session")
+        XCTAssertEqual(TerminalFocusData.zellijSessionName("my session"), "my session")
+        XCTAssertNil(TerminalFocusData.zellijSessionName(nil))
+        XCTAssertNil(TerminalFocusData.zellijSessionName(""))
+        XCTAssertNil(TerminalFocusData.zellijSessionName("--help"))
+        XCTAssertNil(TerminalFocusData.zellijSessionName("bad\nsession"))
+        XCTAssertNil(TerminalFocusData.zellijSessionName("bad\"session"))
+
+        let json = Data("""
+        [{"id":1,"is_plugin":true,"is_focused":true,"tab_id":0},
+         {"id":2,"is_plugin":false,"is_focused":false,"tab_id":1},
+         {"id":3,"is_plugin":false,"is_focused":true,"tab_id":2}]
+        """.utf8)
+        XCTAssertEqual(TerminalFocusData.zellijPaneState(pane: "terminal_3", panesJSON: json),
+                       TerminalFocusData.ZellijPaneState(tabID: 2, isFocused: true))
+        XCTAssertEqual(TerminalFocusData.zellijPaneState(pane: "2", panesJSON: json),
+                       TerminalFocusData.ZellijPaneState(tabID: 1, isFocused: false))
+        XCTAssertNil(TerminalFocusData.zellijPaneState(pane: "1", panesJSON: json))
+        XCTAssertNil(TerminalFocusData.zellijPaneState(pane: "plugin_1", panesJSON: json))
+        XCTAssertNil(TerminalFocusData.zellijPaneState(pane: "9", panesJSON: json))
+        XCTAssertNil(TerminalFocusData.zellijPaneState(pane: "terminal_3", panesJSON: Data("{}".utf8)))
+    }
+
+    func testCombineFocusResults() {
+        XCTAssertNil(TerminalFocusData.combineFocus([nil, nil, nil]))
+        XCTAssertEqual(TerminalFocusData.combineFocus([true, nil]), true)
+        XCTAssertEqual(TerminalFocusData.combineFocus([nil, false]), false)
+        XCTAssertEqual(TerminalFocusData.combineFocus([true, false]), false)
+        XCTAssertEqual(TerminalFocusData.combineFocus([false, true]), false)
+        XCTAssertEqual(TerminalFocusData.combineFocus([true, nil, nil]), true)
     }
 
     func testKittyListenOnValidation() {
@@ -259,7 +342,11 @@ final class AgentPingTests: XCTestCase {
             warpFocusURL: "warp://session/abc",
             weztermPane: "7",
             kittyWindowID: "42",
-            kittyListenOn: "unix:/tmp/kitty-1"
+            kittyListenOn: "unix:/tmp/kitty-1",
+            tmuxPane: "%3",
+            tmuxSocket: "/private/tmp/tmux-501/default",
+            zellijPane: "terminal_2",
+            zellijSession: "work"
         )
         let entry = HistoryEntry(alert: alert)
 
@@ -279,6 +366,10 @@ final class AgentPingTests: XCTestCase {
         XCTAssertEqual(restored.message, "Allow bash?")
         XCTAssertEqual(restored.weztermPane, "7")
         XCTAssertEqual(restored.kittyListenOn, "unix:/tmp/kitty-1")
+        XCTAssertEqual(restored.tmuxPane, "%3")
+        XCTAssertEqual(restored.tmuxSocket, "/private/tmp/tmux-501/default")
+        XCTAssertEqual(restored.zellijPane, "terminal_2")
+        XCTAssertEqual(restored.zellijSession, "work")
 
         let rebuilt = restored.pendingAlert()
         XCTAssertEqual(rebuilt.kind, .permission)
@@ -288,6 +379,10 @@ final class AgentPingTests: XCTestCase {
         XCTAssertEqual(rebuilt.itermSessionID, "w0t1p0:abc")
         XCTAssertEqual(rebuilt.tty, "/dev/ttys001")
         XCTAssertEqual(rebuilt.warpFocusURL, "warp://session/abc")
+        XCTAssertEqual(rebuilt.tmuxPane, "%3")
+        XCTAssertEqual(rebuilt.tmuxSocket, "/private/tmp/tmux-501/default")
+        XCTAssertEqual(rebuilt.zellijPane, "terminal_2")
+        XCTAssertEqual(rebuilt.zellijSession, "work")
     }
 
     func testHistoryEntryUnknownKindFallsBackToInfo() {

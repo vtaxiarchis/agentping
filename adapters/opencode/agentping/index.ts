@@ -88,6 +88,10 @@ function terminalInfo(): Payload {
     weztermPane: process.env.WEZTERM_PANE,
     kittyWindowID: process.env.KITTY_WINDOW_ID,
     kittyListenOn: process.env.KITTY_LISTEN_ON,
+    tmuxPane: process.env.TMUX_PANE,
+    tmuxSocket: process.env.TMUX ? process.env.TMUX.split(",")[0] : undefined,
+    zellijPane: process.env.ZELLIJ_PANE_ID,
+    zellijSession: process.env.ZELLIJ_SESSION_NAME,
   }
 }
 

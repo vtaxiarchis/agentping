@@ -62,9 +62,12 @@ that tell it when something needs your attention.
   (choose in the menu).
 - **Menu bar** shows the waiting CLI's logo with a count, or your chosen idle
   icon (AgentPing mark, terminal, bolt, …).
-- **Click to focus** the exact terminal tab/session where the terminal supports
-  it (Terminal.app, iTerm2, Ghostty, Warp, WezTerm, kitty; Alacritty is
-  best-effort per window), not just the app.
+- **Click to focus** the exact terminal tab/session/pane where supported:
+  Terminal.app, iTerm2, Ghostty, Warp release channels, WezTerm, kitty,
+  **tmux** and **Zellij** panes (Alacritty is best-effort per window). For
+  VS Code / Cursor / Zed the project window is raised; their integrated
+  terminal tabs have no external selection API, so replies stay disabled there
+  rather than risk pasting into the wrong terminal.
 - **Global hotkey** — press **⌃⌥A** from any app to jump straight to the newest
   waiting agent (can be disabled in Settings).
 - **Smart details**: a glassy card with a glowing source badge, colored kind pill,
@@ -283,7 +286,10 @@ Type a short answer and press Return (or click **Send**):
   alert's session ID, so they always land in the session that raised the alert
   even when several OpenCode sessions are open.
 - **Claude Code / Copilot CLI** — AgentPing focuses the exact terminal tab,
-  pastes the reply and presses Return. On macOS 27.3+ this needs permission
+  pastes the reply and presses Return. Inside **tmux** it selects the target
+  window/pane (`tmux select-window` / `select-pane`) and resolves the hosting
+  terminal tab through the attached tmux client's tty. Inside **Zellij** it
+  switches to the pane's tab and runs `zellij action focus-pane-id`. On macOS 27.3+ this needs permission
   under **System Settings → Privacy & Security → System & App Protection
   Override** (either **Choose Apps** limited to your terminal apps, or
   **Override System Protections**). With a limited grant, set the terminal to
@@ -356,7 +362,9 @@ GET  /health     # liveness probe (no auth)
 Header overrides: `X-AgentPing-Source`, `X-AgentPing-Kind`,
 `X-AgentPing-TermProgram`, `X-AgentPing-BundleID`, `X-AgentPing-ITermSession`,
 `X-AgentPing-TTY`, `X-AgentPing-Warp-Focus-URL`, `X-AgentPing-WezTerm-Pane`,
-`X-AgentPing-Kitty-Window`, `X-AgentPing-Kitty-Listen-On`.
+`X-AgentPing-Kitty-Window`, `X-AgentPing-Kitty-Listen-On`,
+`X-AgentPing-Tmux-Pane`, `X-AgentPing-Tmux-Socket`,
+`X-AgentPing-Zellij-Pane`, `X-AgentPing-Zellij-Session`.
 
 **Authentication.** Every endpoint except `GET /health` requires an
 `X-AgentPing-Token` header matching the secret in `~/.agentping/token` (mode
@@ -452,8 +460,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.4.0
-git push origin v1.4.0
+git tag v1.5.0
+git push origin v1.5.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a

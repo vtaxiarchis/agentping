@@ -24,6 +24,12 @@ case "$TTY_VALUE" in
     *) TTY_VALUE="" ;;
 esac
 
+# Multiplexer panes and the socket of the tmux server that owns this pane.
+TMUX_SOCKET=""
+if [ -n "${TMUX:-}" ]; then
+    TMUX_SOCKET="${TMUX%%,*}"
+fi
+
 if [ -t 0 ]; then
     curl -sS -m 1 --connect-timeout 0.4 \
         -X POST "http://127.0.0.1:$PORT/hook" \
@@ -38,6 +44,10 @@ if [ -t 0 ]; then
         -H "X-AgentPing-WezTerm-Pane: ${WEZTERM_PANE:-}" \
         -H "X-AgentPing-Kitty-Window: ${KITTY_WINDOW_ID:-}" \
         -H "X-AgentPing-Kitty-Listen-On: ${KITTY_LISTEN_ON:-}" \
+        -H "X-AgentPing-Tmux-Pane: ${TMUX_PANE:-}" \
+        -H "X-AgentPing-Tmux-Socket: $TMUX_SOCKET" \
+        -H "X-AgentPing-Zellij-Pane: ${ZELLIJ_PANE_ID:-}" \
+        -H "X-AgentPing-Zellij-Session: ${ZELLIJ_SESSION_NAME:-}" \
         --data-binary "" >/dev/null 2>&1 || true
 else
     curl -sS -m 1 --connect-timeout 0.4 \
@@ -53,6 +63,10 @@ else
         -H "X-AgentPing-WezTerm-Pane: ${WEZTERM_PANE:-}" \
         -H "X-AgentPing-Kitty-Window: ${KITTY_WINDOW_ID:-}" \
         -H "X-AgentPing-Kitty-Listen-On: ${KITTY_LISTEN_ON:-}" \
+        -H "X-AgentPing-Tmux-Pane: ${TMUX_PANE:-}" \
+        -H "X-AgentPing-Tmux-Socket: $TMUX_SOCKET" \
+        -H "X-AgentPing-Zellij-Pane: ${ZELLIJ_PANE_ID:-}" \
+        -H "X-AgentPing-Zellij-Session: ${ZELLIJ_SESSION_NAME:-}" \
         --data-binary @- >/dev/null 2>&1 || true
 fi
 

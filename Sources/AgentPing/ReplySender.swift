@@ -246,7 +246,11 @@ final class ReplySender {
             itermSessionID: alert.itermSessionID,
             weztermPane: alert.weztermPane,
             kittyWindowID: alert.kittyWindowID,
-            kittyListenOn: alert.kittyListenOn
+            kittyListenOn: alert.kittyListenOn,
+            tmuxPane: alert.tmuxPane,
+            tmuxSocket: alert.tmuxSocket,
+            zellijPane: alert.zellijPane,
+            zellijSession: alert.zellijSession
         )
 
         if focusedTab == false {
