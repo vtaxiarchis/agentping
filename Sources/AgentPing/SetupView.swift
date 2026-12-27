@@ -5,6 +5,7 @@ import SwiftUI
 /// Detection and one-click install state for the Setup window.
 final class SetupModel: ObservableObject {
     @Published private(set) var statuses: [CLIToolStatus] = []
+    @Published private(set) var editorStatuses: [EditorExtensionStatus] = []
     @Published private(set) var workingID: String?
     @Published var message: String?
     @Published var errorMessage: String?
@@ -38,10 +39,19 @@ final class SetupModel: ObservableObject {
         statuses.filter(\.hooksInstalled).count
     }
 
+    var detectedEditors: [EditorExtensionStatus] {
+        editorStatuses.filter(\.editorInstalled)
+    }
+
+    var installedEditorCount: Int {
+        detectedEditors.filter(\.extensionInstalled).count
+    }
+
     var isBusy: Bool { workingID != nil }
 
     func refresh() {
         statuses = HookInstaller.statuses(home: home)
+        editorStatuses = EditorExtensionInstaller.statuses(home: home)
     }
 
     func name(for id: String) -> String {
@@ -103,9 +113,52 @@ final class SetupModel: ObservableObject {
         }
         do {
             try HookInstaller.installAll(home: home, adaptersDir: adaptersDir)
-            message = "Hooks installed for Claude Code, Copilot CLI and OpenCode. Restart open CLI sessions to pick them up."
+            let editors = try EditorExtensionInstaller.installDetected(home: home, adaptersDir: adaptersDir)
+            let editorNote = editors.isEmpty ? "" : " Editor extension installed for \(editors.joined(separator: ", "))."
+            message = "Hooks installed for Claude Code, Copilot CLI and OpenCode.\(editorNote) Restart open CLI sessions and editors to pick them up."
         } catch {
-            errorMessage = "Couldn't install every hook: \(error.localizedDescription)"
+            errorMessage = "Couldn't install everything: \(error.localizedDescription)"
+        }
+    }
+
+    func installEditorExtension(_ id: String) {
+        guard !isBusy else { return }
+        guard let adaptersDir else {
+            message = nil
+            errorMessage = "The bundled adapters are missing. Rebuild or reinstall AgentPing, then try again."
+            return
+        }
+        workingID = "editor-\(id)"
+        errorMessage = nil
+        message = nil
+        defer {
+            workingID = nil
+            refresh()
+        }
+        do {
+            try EditorExtensionInstaller.install(id, home: home, adaptersDir: adaptersDir)
+            let name = editorStatuses.first(where: { $0.id == id })?.name ?? id
+            message = "AgentPing Focus extension installed for \(name). Restart \(name) (or reload its window) to activate it."
+        } catch {
+            errorMessage = "Couldn't install the editor extension: \(error.localizedDescription)"
+        }
+    }
+
+    func uninstallEditorExtension(_ id: String) {
+        guard !isBusy else { return }
+        workingID = "editor-\(id)"
+        errorMessage = nil
+        message = nil
+        defer {
+            workingID = nil
+            refresh()
+        }
+        do {
+            try EditorExtensionInstaller.uninstall(id, home: home)
+            let name = editorStatuses.first(where: { $0.id == id })?.name ?? id
+            message = "AgentPing Focus extension removed from \(name). Restart \(name) to finish."
+        } catch {
+            errorMessage = "Couldn't remove the editor extension: \(error.localizedDescription)"
         }
     }
 }
@@ -127,6 +180,8 @@ struct SetupView: View {
                 }
 
                 hookSetupCard
+
+                editorSetupCard
 
                 Divider()
 
@@ -279,6 +334,71 @@ struct SetupView: View {
         }
     }
 
+    // MARK: - Editor integrated terminals
+
+    private var editorSetupCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Exact integrated terminals")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("Install the tiny AgentPing Focus extension in VS Code, Cursor, VSCodium, Windsurf or Insiders so Open and replies target the exact terminal tab.")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+            }
+
+            if model.detectedEditors.isEmpty {
+                Text("No VS Code-family editor detected. If you install one later, reopen Setup and install the extension.")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(model.detectedEditors.enumerated()), id: \.element.id) { index, status in
+                        if index > 0 {
+                            Divider()
+                                .padding(.vertical, 2)
+                        }
+                        EditorExtensionRow(
+                            status: status,
+                            busy: model.workingID == "editor-\(status.id)" || model.workingID == "all",
+                            actionsDisabled: model.isBusy,
+                            onInstall: { model.installEditorExtension(status.id) },
+                            onUninstall: { model.uninstallEditorExtension(status.id) }
+                        )
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                )
+
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    Text("\(model.installedEditorCount) of \(model.detectedEditors.count) editor extensions installed")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
+            }
+
+            Text("Zed 1.33 has no external terminal-tab API yet. AgentPing uses zed --focus-terminal automatically when a Zed build provides it; until then Zed gets window-level focus and replies stay safely disabled there.")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private let claudeSnippet = """
     {
       "hooks": {
@@ -385,6 +505,58 @@ private struct HookStatusRow: View {
                     .controlSize(.small)
                     .frame(width: 74)
             } else if status.hooksInstalled {
+                HStack(spacing: 6) {
+                    Button("Reinstall") { onInstall() }
+                        .controlSize(.small)
+                        .disabled(actionsDisabled)
+                    Button("Uninstall") { onUninstall() }
+                        .controlSize(.small)
+                        .disabled(actionsDisabled)
+                }
+            } else {
+                Button("Install") { onInstall() }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(actionsDisabled)
+            }
+        }
+        .padding(.vertical, 5)
+    }
+}
+
+/// One detected VS Code-family editor row in the companion-extension installer.
+private struct EditorExtensionRow: View {
+    let status: EditorExtensionStatus
+    let busy: Bool
+    let actionsDisabled: Bool
+    let onInstall: () -> Void
+    let onUninstall: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.secondary)
+                .frame(width: 20, height: 20)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(status.name)
+                    .font(.system(size: 13, weight: .semibold))
+                HStack(spacing: 5) {
+                    StatusPill(ok: status.editorInstalled,
+                               text: status.editorInstalled ? "Editor found" : "Editor not found")
+                    StatusPill(ok: status.extensionInstalled,
+                               text: status.extensionInstalled ? "Extension installed" : "Extension not installed")
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if busy {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 74)
+            } else if status.extensionInstalled {
                 HStack(spacing: 6) {
                     Button("Reinstall") { onInstall() }
                         .controlSize(.small)

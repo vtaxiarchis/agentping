@@ -561,6 +561,125 @@ final class AgentPingTests: XCTestCase {
         }
     }
 
+    // MARK: - Editor terminal focus bridge
+
+    func testEditorFocusDataValidation() throws {
+        XCTAssertEqual(TerminalFocusData.normalizeTTY("/dev/ttys001"), "/dev/ttys001")
+        XCTAssertEqual(TerminalFocusData.normalizeTTY("  ttys042 \n"), "/dev/ttys042")
+        XCTAssertNil(TerminalFocusData.normalizeTTY(nil))
+        XCTAssertNil(TerminalFocusData.normalizeTTY(""))
+        XCTAssertNil(TerminalFocusData.normalizeTTY("not a tty"))
+        XCTAssertNil(TerminalFocusData.normalizeTTY("/dev/ttys001;rm"))
+        XCTAssertNil(TerminalFocusData.normalizeTTY("/dev/../etc/passwd"))
+        XCTAssertNil(TerminalFocusData.normalizeTTY("/tmp/evil"))
+
+        let ok = Data(#"{"id":"abc-123","ok":true,"tty":"/dev/ttys001"}"#.utf8)
+        XCTAssertTrue(TerminalFocusData.editorResponseSucceeded(json: ok, expectedID: "abc-123"))
+        XCTAssertFalse(TerminalFocusData.editorResponseSucceeded(json: ok, expectedID: "other"))
+        XCTAssertFalse(TerminalFocusData.editorResponseSucceeded(
+            json: Data(#"{"id":"abc-123","ok":false}"#.utf8), expectedID: "abc-123"))
+        XCTAssertFalse(TerminalFocusData.editorResponseSucceeded(
+            json: Data("not json".utf8), expectedID: "abc-123"))
+
+        let now = Date(timeIntervalSince1970: 1000)
+        let stateJSON = Data(#"{"pid":42,"activeTerminalTty":"/dev/ttys009","windowFocused":true,"updatedAt":999}"#.utf8)
+        let state = try XCTUnwrap(TerminalFocusData.EditorFocusState(json: stateJSON))
+        XCTAssertEqual(state.pid, 42)
+        XCTAssertTrue(state.matches(tty: "ttys009", now: now, maxAge: 5))
+        XCTAssertFalse(state.matches(tty: "/dev/ttys008", now: now, maxAge: 5))
+        XCTAssertFalse(state.matches(tty: "/dev/ttys009", now: now.addingTimeInterval(20), maxAge: 5))
+
+        let unfocused = try XCTUnwrap(TerminalFocusData.EditorFocusState(
+            json: Data(#"{"pid":42,"activeTerminalTty":"/dev/ttys009","windowFocused":false,"updatedAt":999}"#.utf8)))
+        XCTAssertFalse(unfocused.matches(tty: "/dev/ttys009", now: now, maxAge: 5))
+        XCTAssertNil(TerminalFocusData.EditorFocusState(
+            json: Data(#"{"pid":0,"activeTerminalTty":"/dev/ttys009","windowFocused":true,"updatedAt":999}"#.utf8)))
+
+        let rich = try XCTUnwrap(TerminalFocusData.EditorFocusState(json: Data(
+            #"{"pid":42,"appBundleID":"com.todesktop.230313mzl4w4u92","activeTerminalTty":"/dev/ttys009","windowFocused":true,"terminals":[{"tty":"/dev/ttys009","name":"zsh"},{"tty":"ttys010","name":"node"}],"updatedAt":999}"#.utf8)))
+        XCTAssertEqual(rich.appBundleID, "com.todesktop.230313mzl4w4u92")
+        XCTAssertTrue(rich.owns(tty: "ttys009"))
+        XCTAssertTrue(rich.owns(tty: "/dev/ttys010"))
+        XCTAssertFalse(rich.owns(tty: "/dev/ttys011"))
+    }
+
+    func testZedTerminalProcessSelection() {
+        let ps = """
+          101   100 ttys007  /usr/bin/login -fpl user /Applications/Zed.app/shell
+          102   101 ttys007  -zsh
+          103   102 ttys007  claude
+          200   199 ttys008  -zsh
+          300   299 ttys007  /opt/homebrew/bin/node helper
+        """
+        // Prefer the shell whose parent isn't on the same TTY.
+        XCTAssertEqual(TerminalFocusData.zedTerminalProcessID(from: ps, tty: "ttys007"), "102")
+        // Fall back to any shell on the TTY.
+        XCTAssertEqual(TerminalFocusData.zedTerminalProcessID(
+            from: "  400   399 ttys009  -zsh\n", tty: "/dev/ttys009"), "400")
+        XCTAssertNil(TerminalFocusData.zedTerminalProcessID(from: ps, tty: "ttys999"))
+        XCTAssertNil(TerminalFocusData.zedTerminalProcessID(from: ps, tty: "bad;tty"))
+    }
+
+    func testEditorExtensionInstallerInstallStatusAndUninstall() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agentping-editortest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        let adapters = root.appendingPathComponent("adapters", isDirectory: true)
+        let apps = root.appendingPathComponent("Applications", isDirectory: true)
+        let source = adapters.appendingPathComponent("editor/agentping-focus", isDirectory: true)
+        try fm.createDirectory(at: home.appendingPathComponent(".vscode"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: apps.appendingPathComponent("Cursor.app"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: source.appendingPathComponent("package.json"))
+        try Data("module.exports = {}\n".utf8).write(to: source.appendingPathComponent("extension.js"))
+
+        let before = EditorExtensionInstaller.statuses(home: home, applicationsDirs: [apps])
+        XCTAssertEqual(before.map(\.id), ["vscode", "vscode-insiders", "cursor", "vscodium", "windsurf"])
+        XCTAssertTrue(before[0].editorInstalled)
+        XCTAssertFalse(before[1].editorInstalled)
+        XCTAssertTrue(before[2].editorInstalled)
+        XCTAssertFalse(before[3].editorInstalled)
+        XCTAssertTrue(before.allSatisfy { !$0.extensionInstalled })
+
+        let installed = try EditorExtensionInstaller.installDetected(
+            home: home, adaptersDir: adapters, applicationsDirs: [apps])
+        XCTAssertEqual(installed, ["Visual Studio Code", "Cursor"])
+
+        let after = EditorExtensionInstaller.statuses(home: home, applicationsDirs: [apps])
+        XCTAssertTrue(after[0].extensionInstalled)
+        XCTAssertFalse(after[1].extensionInstalled)
+        XCTAssertTrue(after[2].extensionInstalled)
+        XCTAssertFalse(after[3].extensionInstalled)
+
+        let vscodeExtension = home.appendingPathComponent(
+            ".vscode/extensions/\(EditorExtensionInstaller.extensionFolderName)", isDirectory: true)
+        XCTAssertTrue(fm.fileExists(atPath: vscodeExtension.appendingPathComponent("extension.js").path))
+        let cursorExtension = home.appendingPathComponent(
+            ".cursor/extensions/\(EditorExtensionInstaller.extensionFolderName)", isDirectory: true)
+        XCTAssertTrue(fm.fileExists(atPath: cursorExtension.appendingPathComponent("package.json").path))
+
+        // Reinstalling replaces the existing copy instead of duplicating it.
+        try EditorExtensionInstaller.install("vscode", home: home, adaptersDir: adapters, applicationsDirs: [apps])
+        let extensionDirs = try fm.contentsOfDirectory(
+            atPath: home.appendingPathComponent(".vscode/extensions").path)
+        XCTAssertEqual(extensionDirs, [EditorExtensionInstaller.extensionFolderName])
+
+        try EditorExtensionInstaller.uninstall("vscode", home: home)
+        XCTAssertFalse(fm.fileExists(atPath: vscodeExtension.path))
+        XCTAssertTrue(fm.fileExists(atPath: cursorExtension.path))
+
+        let emptyAdaptors = root.appendingPathComponent("empty-adapters", isDirectory: true)
+        try fm.createDirectory(at: emptyAdaptors, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try EditorExtensionInstaller.install("cursor", home: home, adaptersDir: emptyAdaptors)) { error in
+            XCTAssertEqual(error as? EditorExtensionInstallerError, .missingExtension)
+        }
+        XCTAssertThrowsError(try EditorExtensionInstaller.install("unknown", home: home, adaptersDir: adapters)) { error in
+            XCTAssertEqual(error as? EditorExtensionInstallerError, .unknownEditor("unknown"))
+        }
+    }
+
     // MARK: - Contrast
 
     func testContrastRatioKnownValues() {

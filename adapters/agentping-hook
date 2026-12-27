@@ -18,16 +18,55 @@ if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
     exit 0
 fi
 
+# Hooks receive JSON on stdin, so `tty` often reports "not a tty". Fall back
+# to the controlling terminal of this hook process.
 TTY_VALUE="$(tty 2>/dev/null || true)"
 case "$TTY_VALUE" in
     /dev/*) ;;
-    *) TTY_VALUE="" ;;
+    *)
+        TTY_VALUE="$(ps -o tty= -p $$ 2>/dev/null | tr -d '[:space:]' || true)"
+        case "$TTY_VALUE" in
+            ttys*|tty*) TTY_VALUE="/dev/$TTY_VALUE" ;;
+            *) TTY_VALUE="" ;;
+        esac
+        ;;
 esac
 
 # Multiplexer panes and the socket of the tmux server that owns this pane.
 TMUX_SOCKET=""
 if [ -n "${TMUX:-}" ]; then
     TMUX_SOCKET="${TMUX%%,*}"
+fi
+
+# Integrated terminals in VS Code-family editors often don't export
+# __CFBundleIdentifier. Walk up the process tree to the hosting .app bundle
+# (for example Cursor.app) so AgentPing knows the exact editor to target.
+BUNDLE_ID_VALUE="${__CFBundleIdentifier:-}"
+case "${TERM_PROGRAM:-}" in
+    vscode|zed) BUNDLE_ID_VALUE="" ;;
+esac
+if [ -z "$BUNDLE_ID_VALUE" ]; then
+    ANCESTOR_PID="$$"
+    HOPS=0
+    while [ "$HOPS" -lt 12 ]; do
+        PARENT_PID="$(ps -o ppid= -p "$ANCESTOR_PID" 2>/dev/null | tr -d '[:space:]')"
+        case "$PARENT_PID" in
+            ''|*[!0-9]*) break ;;
+        esac
+        [ "$PARENT_PID" -gt 1 ] || break
+        PARENT_COMM="$(ps -o comm= -p "$PARENT_PID" 2>/dev/null || true)"
+        case "$PARENT_COMM" in
+            *.app/Contents/MacOS/*)
+                APP_PATH="${PARENT_COMM%%.app/*}.app"
+                if [ -f "$APP_PATH/Contents/Info.plist" ]; then
+                    BUNDLE_ID_VALUE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Contents/Info.plist" 2>/dev/null || true)"
+                fi
+                [ -n "$BUNDLE_ID_VALUE" ] && break
+                ;;
+        esac
+        ANCESTOR_PID="$PARENT_PID"
+        HOPS=$((HOPS + 1))
+    done
 fi
 
 if [ -t 0 ]; then
@@ -37,7 +76,7 @@ if [ -t 0 ]; then
         -H "X-AgentPing-Token: $TOKEN" \
         -H "X-AgentPing-Source: $SOURCE" \
         -H "X-AgentPing-TermProgram: ${TERM_PROGRAM:-}" \
-        -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
+        -H "X-AgentPing-BundleID: $BUNDLE_ID_VALUE" \
         -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
         -H "X-AgentPing-TTY: $TTY_VALUE" \
         -H "X-AgentPing-Warp-Focus-URL: ${WARP_FOCUS_URL:-}" \
@@ -56,7 +95,7 @@ else
         -H "X-AgentPing-Token: $TOKEN" \
         -H "X-AgentPing-Source: $SOURCE" \
         -H "X-AgentPing-TermProgram: ${TERM_PROGRAM:-}" \
-        -H "X-AgentPing-BundleID: ${__CFBundleIdentifier:-}" \
+        -H "X-AgentPing-BundleID: $BUNDLE_ID_VALUE" \
         -H "X-AgentPing-ITermSession: ${ITERM_SESSION_ID:-}" \
         -H "X-AgentPing-TTY: $TTY_VALUE" \
         -H "X-AgentPing-Warp-Focus-URL: ${WARP_FOCUS_URL:-}" \

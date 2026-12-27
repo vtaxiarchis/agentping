@@ -24,6 +24,8 @@ final class AlertCenter {
                 self.focus(alert)
             case .dismiss:
                 self.remove(alert.id)
+            case .snooze:
+                self.snooze(alert.id)
             }
         }
         banner.replyHandler = { [weak self] alert, text in
@@ -45,8 +47,8 @@ final class AlertCenter {
     func ingest(_ payload: HookPayload, force: Bool = false) {
         assert(Thread.isMainThread)
 
-        let bundleID = payload.bundleID
-            ?? TerminalFocuser.inferBundleID(termProgram: payload.termProgram, explicit: nil)
+        let bundleID = TerminalFocuser.inferBundleID(termProgram: payload.termProgram,
+                                                      explicit: payload.bundleID)
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let appIsFocused = bundleID != nil
             && frontmost?.caseInsensitiveCompare(bundleID!) == .orderedSame
