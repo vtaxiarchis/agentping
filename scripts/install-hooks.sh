@@ -13,6 +13,23 @@ install -m 0755 "$ROOT/adapters/agentping" "$HOOK_DIR/agentping"
 echo "Installed $HOOK"
 
 # ---------------------------------------------------------------------------
+# VS Code-family editor extension (exact integrated terminal tabs)
+# ---------------------------------------------------------------------------
+EXT_SRC="$ROOT/adapters/editor/agentping-focus"
+EXT_FOLDER="vtaxiarchis.agentping-focus-1.0.0"
+if [ -d "$EXT_SRC" ]; then
+    for config in .vscode .vscode-insiders .cursor .vscode-oss .windsurf; do
+        if [ -d "$HOME/$config" ]; then
+            ext_root="$HOME/$config/extensions"
+            mkdir -p "$ext_root"
+            rm -rf "$ext_root"/vtaxiarchis.agentping-focus "$ext_root"/vtaxiarchis.agentping-focus-*
+            cp -R "$EXT_SRC" "$ext_root/$EXT_FOLDER"
+            echo "Editor extension installed in ~/$config/extensions/$EXT_FOLDER"
+        fi
+    done
+fi
+
+# ---------------------------------------------------------------------------
 # Claude Code
 # ---------------------------------------------------------------------------
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"

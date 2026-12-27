@@ -23,6 +23,10 @@ fi
 
 rm -f "$HOME/.copilot/hooks/agentping.json"
 rm -rf "$HOME/.config/opencode/plugins/agentping"
+for config in .vscode .vscode-insiders .cursor .vscode-oss .windsurf; do
+    rm -rf "$HOME/$config/extensions"/vtaxiarchis.agentping-focus \
+           "$HOME/$config/extensions"/vtaxiarchis.agentping-focus-*
+done
 rm -f "$HOOK" "$HOME/.agentping/bin/agentping"
 rm -f "$HOME/.agentping/port" "$HOME/.agentping/token"
 

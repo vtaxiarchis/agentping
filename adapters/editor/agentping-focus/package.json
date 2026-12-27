@@ -1,0 +1,24 @@
+{
+  "name": "agentping-focus",
+  "displayName": "AgentPing Focus",
+  "description": "Lets AgentPing focus the exact integrated terminal tab that raised an alert.",
+  "version": "1.0.0",
+  "publisher": "vtaxiarchis",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "*"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  }
+}

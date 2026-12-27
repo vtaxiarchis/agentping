@@ -5,12 +5,14 @@ import SwiftUI
 enum BannerAction {
     case focus
     case dismiss
+    case snooze
 }
 
 struct BannerView: View {
     @ObservedObject var state: BannerState
     let onFocus: () -> Void
     let onDismiss: () -> Void
+    let onSnooze: () -> Void
     let onReply: (String) -> Void
     let onEditingChanged: (Bool) -> Void
     let onHover: (Bool) -> Void
@@ -271,6 +273,29 @@ struct BannerView: View {
             }
 
             Spacer(minLength: 0)
+
+            Button(action: onSnooze) {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 9.5, weight: .semibold))
+                    Text("Snooze 1h")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundColor(.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                )
+            }
+            .buttonStyle(BannerButtonStyle())
+            .help("Silence alerts for 1 hour and clear this alert")
+            .accessibilityLabel("Snooze all alerts for 1 hour")
 
             Button(action: onDismiss) {
                 Text("Dismiss")

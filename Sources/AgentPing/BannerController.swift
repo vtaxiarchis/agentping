@@ -82,6 +82,7 @@ final class BannerController {
             state: state,
             onFocus: { [weak self] in self?.focusCurrent() },
             onDismiss: { [weak self] in self?.dismissByUser() },
+            onSnooze: { [weak self] in self?.snoozeCurrent() },
             onReply: { [weak self] text in self?.replyCurrent(text) },
             onEditingChanged: { [weak self] editing in self?.setEditing(editing) },
             onHover: { [weak self] inside in self?.setHover(inside) }
@@ -276,6 +277,13 @@ final class BannerController {
     private func dismissByUser() {
         guard let state else { return }
         actionHandler?(state.alert, .dismiss)
+        dismissCurrent()
+    }
+
+    /// Snooze button: silence alerts for one hour and clear this alert.
+    private func snoozeCurrent() {
+        guard let state else { return }
+        actionHandler?(state.alert, .snooze)
         dismissCurrent()
     }
 

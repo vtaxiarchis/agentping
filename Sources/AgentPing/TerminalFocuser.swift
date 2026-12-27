@@ -13,20 +13,27 @@ enum TerminalFocuser {
         "dev.warp.Warp-Nightly",
     ]
 
-    /// Editor families whose integrated terminals cannot be targeted by an
-    /// external CLI. We at least raise the matching project window for Open.
-    static let editorBundleIDs: Set<String> = [
+    /// VS Code-family editors that can run AgentPing's companion extension,
+    /// which focuses the exact integrated terminal by its shell TTY.
+    static let vscodeFamilyBundleIDs: Set<String> = [
         "com.microsoft.VSCode",
         "com.microsoft.VSCodeInsiders",
         "com.vscodium",
         "com.todesktop.230313mzl4w4u92", // Cursor
         "com.exafunction.windsurf",       // Windsurf
+    ]
+
+    /// Editor families. VS Code/Cursor/Windsurf use the companion extension;
+    /// Zed uses `zed --focus-terminal <pid>` when the installed CLI supports
+    /// it. Other editors have no exact tab API, so we at least raise the
+    /// matching project window for Open.
+    static let editorBundleIDs: Set<String> = vscodeFamilyBundleIDs.union([
         "dev.zed.Zed",
         "co.zeit.hyper",
         "org.tabby",
         "com.jetbrains.intellij",
         "com.jetbrains.intellij.ce",
-    ]
+    ])
 
     /// Terminals we know how to bring forward.
     static let knownTerminalBundleIDs: Set<String> = warpBundleIDs.union(editorBundleIDs).union([
@@ -39,8 +46,20 @@ enum TerminalFocuser {
     ])
 
     static func inferBundleID(termProgram: String?, explicit: String?) -> String? {
+        let program = termProgram?.lowercased() ?? ""
+        // Zed sets TERM_PROGRAM=zed and rebuilds the terminal environment, but
+        // an inherited __CFBundleIdentifier can still name the terminal app it
+        // was launched from (for example iTerm2). Trust TERM_PROGRAM here.
+        if program == "zed" { return "dev.zed.Zed" }
+        // VS Code forks all report TERM_PROGRAM=vscode. Only trust an explicit
+        // bundle id when it is one of the VS Code family (Cursor/Windsurf/
+        // VSCodium/Insiders); an inherited value may name another app.
+        if program == "vscode" {
+            if let explicit, vscodeFamilyBundleIDs.contains(explicit) { return explicit }
+            return "com.microsoft.VSCode"
+        }
         if let explicit, !explicit.isEmpty { return explicit }
-        guard let program = termProgram?.lowercased(), !program.isEmpty else { return nil }
+        guard !program.isEmpty else { return nil }
         switch program {
         case "apple_terminal": return "com.apple.Terminal"
         case "iterm.app": return "com.googlecode.iterm2"
@@ -59,9 +78,29 @@ enum TerminalFocuser {
 
     /// Resolves the terminal app that should receive an alert's focus/reply.
     static func targetBundleID(for alert: PendingAlert, fallbackBundleID: String?) -> String? {
-        alert.bundleID
+        let program = alert.termProgram?.lowercased() ?? ""
+        if program == "zed" { return "dev.zed.Zed" }
+        if program == "vscode" || vscodeFamilyBundleIDs.contains(alert.bundleID ?? "") {
+            // The companion extension knows which VS Code-family app actually
+            // hosts this tty, even when the hooked CLI couldn't report a
+            // bundle id (or inherited another app's).
+            if let tty = effectiveHostTTY(for: alert), let detected = editorBundleID(forTTY: tty) {
+                return detected
+            }
+            if let bundle = alert.bundleID, vscodeFamilyBundleIDs.contains(bundle) { return bundle }
+            return "com.microsoft.VSCode"
+        }
+        return alert.bundleID
             ?? inferBundleID(termProgram: alert.termProgram, explicit: nil)
             ?? fallbackBundleID
+    }
+
+    private static func effectiveHostTTY(for alert: PendingAlert) -> String? {
+        if let pane = TerminalFocusData.tmuxPaneID(alert.tmuxPane),
+           let clientTTY = tmuxClientTTY(pane: pane, socket: TerminalFocusData.tmuxSocketPath(alert.tmuxSocket)) {
+            return clientTTY
+        }
+        return alert.tty
     }
 
     /// Brings the alert's terminal forward. Returns true when the exact
@@ -154,9 +193,36 @@ enum TerminalFocuser {
             // focus via Accessibility when there is a unique cwd match.
             if let cwd = alert.cwd, focusAlacrittyWindow(cwd: cwd, bundleID: bundleID) { return true }
 
+        case let id where vscodeFamilyBundleIDs.contains(id):
+            // VS Code/Cursor/Windsurf/VSCodium run the companion extension,
+            // which focuses the exact terminal whose shell TTY matches.
+            if let tty = TerminalFocusData.normalizeTTY(effectiveTTY),
+               focusVSCodeTerminal(tty: tty, alert: alert, bundleID: id) {
+                return true
+            }
+            activate(bundleID)
+            if let cwd = alert.cwd, raiseWindowMatchingCwd(cwd: cwd, bundleID: bundleID) {
+                Log.write("focus: raised \(bundleID) window for \(cwd) (terminal extension unavailable)")
+            }
+            return false
+
+        case "dev.zed.Zed":
+            // Zed 1.33 has no external tab API. When a Zed CLI with
+            // `--focus-terminal <pid>` is installed, use it; otherwise raise
+            // the matching project window without claiming exact focus.
+            if let tty = TerminalFocusData.normalizeTTY(effectiveTTY),
+               focusZedTerminal(tty: tty, bundleID: bundleID) {
+                return true
+            }
+            activate(bundleID)
+            if let cwd = alert.cwd, raiseWindowMatchingCwd(cwd: cwd, bundleID: bundleID) {
+                Log.write("focus: raised \(bundleID) window for \(cwd) (CLI has no --focus-terminal)")
+            }
+            return false
+
         case let id where editorBundleIDs.contains(id):
-            // VS Code/Cursor/Zed integrated terminals have no external CLI to
-            // select a specific terminal tab. Raise the matching project
+            // Hyper/Tabby/JetBrains integrated terminals have no external API
+            // to select a specific terminal tab. Raise the matching project
             // window for Open, but report no exact focus so reply refuses to
             // paste into the wrong terminal.
             activate(bundleID)
@@ -233,7 +299,7 @@ enum TerminalFocuser {
         let effectiveTTY = clientTTY ?? tty
 
         var base: Bool?
-        switch id {
+        switch id ?? "" {
         case "com.apple.Terminal":
             if let effectiveTTY, !effectiveTTY.isEmpty, let current = currentTerminalTTY() {
                 base = sameTTY(current, effectiveTTY)
@@ -265,6 +331,18 @@ enum TerminalFocuser {
             if let windowID = TerminalFocusData.numericID(kittyWindowID),
                let listenOn = TerminalFocusData.kittyListenOn(kittyListenOn) {
                 base = kittyWindowIsFocused(windowID, listenOn: listenOn)
+            }
+
+        case let id where vscodeFamilyBundleIDs.contains(id):
+            if let tty = TerminalFocusData.normalizeTTY(effectiveTTY) {
+                base = editorTerminalFocused(tty: tty, bundleID: id)
+            }
+
+        case "dev.zed.Zed":
+            if let tty = TerminalFocusData.normalizeTTY(effectiveTTY),
+               let last = lastZedFocus, last.tty == tty,
+               Date().timeIntervalSince(last.timestamp) < 5 {
+                base = true
             }
 
         default:
@@ -759,6 +837,204 @@ enum TerminalFocuser {
 
     private static func zellijPaneIsFocused(pane: String, session: String?) -> Bool? {
         zellijPaneState(pane: pane, session: session)?.isFocused
+    }
+
+    // MARK: - VS Code / Cursor / Windsurf companion extension
+
+    private struct EditorFocusRecord {
+        let requestID: UUID
+        let tty: String
+        let bundleID: String
+        let timestamp: Date
+    }
+
+    private static var lastEditorFocus: EditorFocusRecord?
+    private static var lastZedFocus: (tty: String, timestamp: Date)?
+
+    private static var agentPingDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agentping", isDirectory: true)
+    }
+
+    private static var editorRequestsDirectory: URL {
+        agentPingDirectory.appendingPathComponent("editor-requests", isDirectory: true)
+    }
+
+    private static var editorResponsesDirectory: URL {
+        agentPingDirectory.appendingPathComponent("editor-responses", isDirectory: true)
+    }
+
+    private static var editorStateDirectory: URL {
+        agentPingDirectory.appendingPathComponent("editor-state", isDirectory: true)
+    }
+
+    private static func processIsAlive(_ pid: pid_t) -> Bool {
+        guard pid > 0 else { return false }
+        if kill(pid, 0) == 0 { return true }
+        return errno == EPERM
+    }
+
+    /// Snapshot files written by live companion-extension hosts (one per
+    /// editor window process).
+    private static func liveEditorStates() -> [Data] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: editorStateDirectory.path) else { return [] }
+        var states: [Data] = []
+        for name in names where name.hasSuffix(".json") {
+            let url = editorStateDirectory.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: url),
+                  let state = TerminalFocusData.EditorFocusState(json: data),
+                  processIsAlive(pid_t(state.pid)) else { continue }
+            states.append(data)
+        }
+        return states
+    }
+
+    private static func hasLiveEditorExtension() -> Bool {
+        !liveEditorStates().isEmpty
+    }
+
+    /// Returns the actual VS Code-family bundle id that hosts a terminal on
+    /// `tty`, according to live companion-extension snapshots.
+    private static func editorBundleID(forTTY tty: String) -> String? {
+        guard let target = TerminalFocusData.normalizeTTY(tty) else { return nil }
+        for data in liveEditorStates() {
+            guard let state = TerminalFocusData.EditorFocusState(json: data),
+                  state.owns(tty: target) || state.activeTerminalTTY == target,
+                  let bundle = state.appBundleID, vscodeFamilyBundleIDs.contains(bundle) else { continue }
+            return bundle
+        }
+        return nil
+    }
+
+    /// Asks every running VS Code-family window to select its terminal whose
+    /// shell TTY matches. The extension host that owns the terminal writes a
+    /// response file and brings that exact terminal to the front.
+    private static func focusVSCodeTerminal(tty: String, alert: PendingAlert, bundleID: String) -> Bool {
+        guard let normalized = TerminalFocusData.normalizeTTY(tty) else { return false }
+        guard hasLiveEditorExtension() else {
+            Log.write("focus: companion extension isn't running for \(bundleID)")
+            return false
+        }
+
+        let fm = FileManager.default
+        let id = UUID()
+        let idString = id.uuidString
+        let requestURL = editorRequestsDirectory.appendingPathComponent("\(idString).json")
+        let responseURL = editorResponsesDirectory.appendingPathComponent("\(idString).json")
+        let request: [String: Any] = [
+            "id": idString,
+            "tty": normalized,
+            "cwd": alert.cwd ?? "",
+            "source": alert.source,
+            "bundleID": bundleID,
+            "createdAt": Date().timeIntervalSince1970,
+        ]
+
+        do {
+            try fm.createDirectory(at: editorRequestsDirectory, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+            try fm.createDirectory(at: editorResponsesDirectory, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+            let data = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
+            try data.write(to: requestURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: requestURL.path)
+        } catch {
+            Log.write("focus: couldn't write editor focus request: \(error.localizedDescription)")
+            return false
+        }
+
+        let deadline = Date().addingTimeInterval(1.0)
+        var acknowledged = false
+        while Date() < deadline {
+            if let data = try? Data(contentsOf: responseURL),
+               TerminalFocusData.editorResponseSucceeded(json: data, expectedID: idString) {
+                acknowledged = true
+                break
+            }
+            usleep(25_000)
+        }
+        try? fm.removeItem(at: requestURL)
+        try? fm.removeItem(at: responseURL)
+
+        guard acknowledged else {
+            Log.write("focus: companion extension didn't select \(normalized) in \(bundleID)")
+            return false
+        }
+        lastEditorFocus = EditorFocusRecord(requestID: id, tty: normalized, bundleID: bundleID, timestamp: Date())
+        Log.write("focus: selected \(bundleID) terminal \(normalized) via companion extension")
+        return true
+    }
+
+    /// Only trusts the companion extension's state right after a focus request
+    /// in this reply flow. Returns nil otherwise (for example when deciding
+    /// whether to suppress an alert) so alert suppression still falls back to
+    /// whole-app focus detection.
+    private static func editorTerminalFocused(tty: String, bundleID: String) -> Bool? {
+        guard let last = lastEditorFocus,
+              last.tty == tty, last.bundleID == bundleID,
+              Date().timeIntervalSince(last.timestamp) < 5 else { return nil }
+        let now = Date()
+        for data in liveEditorStates() {
+            if let state = TerminalFocusData.EditorFocusState(json: data),
+               state.matches(tty: tty, now: now, maxAge: 5) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Zed (`zed --focus-terminal`, when supported)
+
+    private static var zedFocusSupportCache: [String: Bool] = [:]
+
+    private static func zedCLIExecutable() -> String? {
+        findExecutable([
+            "$HOME/Applications/Zed.app/Contents/MacOS/cli",
+            "/Applications/Zed.app/Contents/MacOS/cli",
+            "$HOME/Applications/Zed Preview.app/Contents/MacOS/cli",
+            "/Applications/Zed Preview.app/Contents/MacOS/cli",
+            "$HOME/Applications/Zed Nightly.app/Contents/MacOS/cli",
+            "/Applications/Zed Nightly.app/Contents/MacOS/cli",
+            "$HOME/Applications/Zed Dev.app/Contents/MacOS/cli",
+            "/Applications/Zed Dev.app/Contents/MacOS/cli",
+        ]) ?? findExecutableInPath(named: "zed", extras: [])
+    }
+
+    private static func zedSupportsFocusTerminal(_ executable: String) -> Bool {
+        if let cached = zedFocusSupportCache[executable] { return cached }
+        guard let result = runProcess(executable, ["--help"]) else { return false }
+        let supported = result.status == 0 && result.stdout.contains("--focus-terminal")
+        zedFocusSupportCache[executable] = supported
+        if !supported {
+            Log.write("focus: Zed CLI has no --focus-terminal; whole-window focus only")
+        }
+        return supported
+    }
+
+    /// Finds the shell/foreground process attached to the terminal's TTY and
+    /// asks Zed to activate the exact tab hosting it. Requires a Zed build
+    /// with `--focus-terminal <pid>`; older builds return false so replies
+    /// keep refusing to paste into an unverified terminal.
+    private static func focusZedTerminal(tty: String, bundleID: String) -> Bool {
+        guard let executable = zedCLIExecutable() else {
+            Log.write("focus: Zed CLI not found")
+            return false
+        }
+        guard zedSupportsFocusTerminal(executable) else { return false }
+        let ttyName = tty.hasPrefix("/dev/") ? String(tty.dropFirst(5)) : tty
+        guard let ps = runProcess("/bin/ps", ["-t", ttyName, "-o", "pid=,ppid=,tty=,command="]),
+              let pid = TerminalFocusData.zedTerminalProcessID(from: ps.stdout, tty: ttyName) else {
+            Log.write("focus: no process found on Zed terminal tty \(tty)")
+            return false
+        }
+        guard let result = runProcess(executable, ["--focus-terminal", pid], timeout: 2.0),
+              result.status == 0 else {
+            Log.write("focus: zed --focus-terminal \(pid) failed for \(tty)")
+            return false
+        }
+        lastZedFocus = (tty: tty, timestamp: Date())
+        Log.write("focus: selected Zed terminal \(tty) via --focus-terminal \(pid)")
+        return true
     }
 
     // MARK: - Editor windows (window-level assist for Open)

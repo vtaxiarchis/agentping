@@ -64,16 +64,18 @@ that tell it when something needs your attention.
   icon (AgentPing mark, terminal, bolt, …).
 - **Click to focus** the exact terminal tab/session/pane where supported:
   Terminal.app, iTerm2, Ghostty, Warp release channels, WezTerm, kitty,
-  **tmux** and **Zellij** panes (Alacritty is best-effort per window). For
-  VS Code / Cursor / Zed the project window is raised; their integrated
-  terminal tabs have no external selection API, so replies stay disabled there
-  rather than risk pasting into the wrong terminal.
+  **tmux** and **Zellij** panes, plus **VS Code, Cursor, VSCodium, Windsurf
+  and Insiders** integrated terminals via the bundled **AgentPing Focus**
+  companion extension (install it from Setup). For **Zed**, AgentPing uses
+  `zed --focus-terminal` automatically when the installed Zed CLI supports it;
+  until then Zed gets window-level focus and replies stay disabled there.
+  Alacritty is best-effort per window.
 - **Global hotkey** — press **⌃⌥A** from any app to jump straight to the newest
   waiting agent (can be disabled in Settings).
 - **Smart details**: a glassy card with a glowing source badge, colored kind pill,
   folder chip, gradient countdown bar that pauses on hover (with a **Paused**
-  chip), grouped "+N more" alerts, explicit **Open** / **Dismiss** buttons, and
-  a snappy slide-in.
+  chip), grouped "+N more" alerts, explicit **Open** / **Dismiss** /
+  **Snooze 1h** buttons, and a snappy slide-in.
 - **Reply from a banner** — for question and idle alerts, type a short reply
   directly in the banner and press Return or **Send**. OpenCode replies are
   delivered through OpenCode's own API to the exact session that raised the
@@ -87,7 +89,8 @@ that tell it when something needs your attention.
 - **One-click hook setup** — the Setup window detects Claude Code, Copilot CLI
   and OpenCode, shows whether each CLI and its hooks are installed, and can
   install, reinstall or uninstall them (or **Install All**) without
-  copy-pasting anything.
+  copy-pasting anything. It also installs the **AgentPing Focus** extension
+  into detected VS Code-family editors for exact integrated-terminal tabs.
 - **Shortcuts & Spotlight actions** — App Intents for **Test Alert**, **Jump to
   Latest Alert**, **Toggle Do Not Disturb** and **Mute CLI**.
 - **Native Settings window** — grouped preferences with a live sound preview,
@@ -289,7 +292,11 @@ Type a short answer and press Return (or click **Send**):
   pastes the reply and presses Return. Inside **tmux** it selects the target
   window/pane (`tmux select-window` / `select-pane`) and resolves the hosting
   terminal tab through the attached tmux client's tty. Inside **Zellij** it
-  switches to the pane's tab and runs `zellij action focus-pane-id`. On macOS 27.3+ this needs permission
+  switches to the pane's tab and runs `zellij action focus-pane-id`. Inside
+  **VS Code / Cursor / VSCodium / Windsurf / Insiders** the bundled AgentPing
+  Focus extension selects the terminal whose shell tty matches the alert and
+  confirms the selection before AgentPing pastes. **Zed** replies stay disabled
+  until its CLI provides `--focus-terminal`. On macOS 27.3+ this needs permission
   under **System Settings → Privacy & Security → System & App Protection
   Override** (either **Choose Apps** limited to your terminal apps, or
   **Override System Protections**). With a limited grant, set the terminal to
@@ -313,7 +320,7 @@ Type a short answer and press Return (or click **Send**):
   modes; clicking it focuses the terminal.
 - **Floating banner** — the polished in-app glass card with the CLI logo,
   kind pill, answer preview, folder chip, gradient countdown bar, and
-  **Open** / **Dismiss** buttons.
+  **Open** / **Snooze 1h** / **Dismiss** buttons.
 - **Both** — the banner plus a Notification Center entry.
 
 ### Icons
@@ -410,6 +417,15 @@ Make sure the app is running, and the terminal isn't frontmost (or disable
 *Only Alert When Terminal Isn't Focused*). OpenCode events are also logged to
 `~/.agentping/opencode-plugin.log`.
 
+**VS Code / Cursor integrated terminal opens the wrong tab or can't reply.**
+Open **Setup Instructions…** and install (or reinstall) the **AgentPing Focus**
+extension for your editor, then restart the editor or reload its window. The
+extension only focuses the terminal whose shell tty matches the alert; if it
+isn't running, AgentPing raises the project window and refuses to paste replies
+rather than guessing. Zed exact-tab focus needs a Zed CLI with
+`--focus-terminal`; on Zed 1.33 AgentPing raises the matching window and replies
+are disabled.
+
 **Clicking an alert opens the wrong tab/app.** For Terminal, iTerm2 and Ghostty,
 the first AppleScript click triggers a macOS Automation prompt — allow AgentPing
 to control the terminal in *System Settings → Privacy & Security → Automation*.
@@ -460,8 +476,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.5.0
-git push origin v1.5.0
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a
