@@ -64,7 +64,11 @@ final class AlertCenter {
                 itermSessionID: payload.itermSessionID,
                 weztermPane: payload.weztermPane,
                 kittyWindowID: payload.kittyWindowID,
-                kittyListenOn: payload.kittyListenOn) ?? true)
+                kittyListenOn: payload.kittyListenOn,
+                tmuxPane: payload.tmuxPane,
+                tmuxSocket: payload.tmuxSocket,
+                zellijPane: payload.zellijPane,
+                zellijSession: payload.zellijSession) ?? true)
             : false
 
         let quiet = settings.isSourceMuted(payload.source) || settings.isSilenced()
@@ -106,6 +110,10 @@ final class AlertCenter {
             weztermPane: payload.weztermPane,
             kittyWindowID: payload.kittyWindowID,
             kittyListenOn: payload.kittyListenOn,
+            tmuxPane: payload.tmuxPane,
+            tmuxSocket: payload.tmuxSocket,
+            zellijPane: payload.zellijPane,
+            zellijSession: payload.zellijSession,
             silentlyDelivered: silent
         )
 
@@ -182,6 +190,10 @@ final class AlertCenter {
             "weztermPane": alert.weztermPane ?? "",
             "kittyWindowID": alert.kittyWindowID ?? "",
             "kittyListenOn": alert.kittyListenOn ?? "",
+            "tmuxPane": alert.tmuxPane ?? "",
+            "tmuxSocket": alert.tmuxSocket ?? "",
+            "zellijPane": alert.zellijPane ?? "",
+            "zellijSession": alert.zellijSession ?? "",
             "cwd": alert.cwd ?? "",
         ]
         let request = UNNotificationRequest(

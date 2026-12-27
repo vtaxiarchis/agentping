@@ -4,23 +4,39 @@ import AgentPingCore
 import Foundation
 
 enum TerminalFocuser {
-    /// Terminals we know how to bring forward.
-    static let knownTerminalBundleIDs: Set<String> = [
-        "com.apple.Terminal",
-        "com.googlecode.iterm2",
-        "com.microsoft.VSCode",
+    /// Warp release channels all share the same `warp://session/<id>` deep link.
+    static let warpBundleIDs: Set<String> = [
         "dev.warp.Warp-Stable",
         "dev.warp.Warp",
-        "com.mitchellh.ghostty",
-        "com.github.wez.wezterm",
-        "net.kovidgoyal.kitty",
+        "dev.warp.Warp-Canary",
+        "dev.warp.Warp-Preview",
+        "dev.warp.Warp-Nightly",
+    ]
+
+    /// Editor families whose integrated terminals cannot be targeted by an
+    /// external CLI. We at least raise the matching project window for Open.
+    static let editorBundleIDs: Set<String> = [
+        "com.microsoft.VSCode",
+        "com.microsoft.VSCodeInsiders",
+        "com.vscodium",
+        "com.todesktop.230313mzl4w4u92", // Cursor
+        "com.exafunction.windsurf",       // Windsurf
+        "dev.zed.Zed",
         "co.zeit.hyper",
         "org.tabby",
-        "org.alacritty",
-        "dev.zed.Zed",
         "com.jetbrains.intellij",
         "com.jetbrains.intellij.ce",
     ]
+
+    /// Terminals we know how to bring forward.
+    static let knownTerminalBundleIDs: Set<String> = warpBundleIDs.union(editorBundleIDs).union([
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "com.mitchellh.ghostty",
+        "com.github.wez.wezterm",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+    ])
 
     static func inferBundleID(termProgram: String?, explicit: String?) -> String? {
         if let explicit, !explicit.isEmpty { return explicit }
@@ -49,9 +65,9 @@ enum TerminalFocuser {
     }
 
     /// Brings the alert's terminal forward. Returns true when the exact
-    /// tab/session/window was selected (or a deep link was opened) and false
-    /// when only whole-app activation was possible. Callers that paste a reply
-    /// use the return value to avoid typing into the wrong tab.
+    /// tab/session/window/pane was selected (or a deep link was opened) and
+    /// false when only whole-app/window activation was possible. Callers that
+    /// paste a reply use the return value to avoid typing into the wrong tab.
     @discardableResult
     static func focus(_ alert: PendingAlert, fallbackBundleID: String?) -> Bool {
         let bundleID = targetBundleID(for: alert, fallbackBundleID: fallbackBundleID)
@@ -62,22 +78,57 @@ enum TerminalFocuser {
             return false
         }
 
-        // Try to select the exact tab/session/window first. Every branch
-        // degrades gracefully to plain app activation when the terminal
-        // doesn't support the API, is an older version, or permission was
-        // declined.
+        let tmuxPane = TerminalFocusData.tmuxPaneID(alert.tmuxPane)
+        let tmuxSocket = TerminalFocusData.tmuxSocketPath(alert.tmuxSocket)
+        let zellijPane = TerminalFocusData.zellijPaneID(alert.zellijPane)
+        let zellijSession = TerminalFocusData.zellijSessionName(alert.zellijSession)
+
+        guard focusTerminalSurface(alert, bundleID: bundleID, tmuxPane: tmuxPane, tmuxSocket: tmuxSocket) else {
+            return false
+        }
+
+        // tmux / zellij run inside the host terminal tab selected above.
+        if let tmuxPane {
+            guard selectTmuxPane(tmuxPane, socket: tmuxSocket) else {
+                Log.write("focus: couldn't select tmux pane \(tmuxPane)")
+                return false
+            }
+        }
+        if let zellijPane {
+            guard selectZellijPane(zellijPane, session: zellijSession) else {
+                Log.write("focus: couldn't select zellij pane \(zellijPane)")
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Focuses the terminal tab/session/window that hosts the alert. Returns
+    /// false (after best-effort activation/window raise) when no exact surface
+    /// can be selected, so replies are never pasted into a guessed tab.
+    private static func focusTerminalSurface(_ alert: PendingAlert,
+                                             bundleID: String,
+                                             tmuxPane: String?,
+                                             tmuxSocket: String?) -> Bool {
+        // For tmux, the outer terminal's tty is the attached client's tty,
+        // not the pane tty captured inside the session.
+        var effectiveTTY = alert.tty
+        if let tmuxPane, let clientTTY = tmuxClientTTY(pane: tmuxPane, socket: tmuxSocket) {
+            effectiveTTY = clientTTY
+        }
+
         switch bundleID {
         case "com.googlecode.iterm2":
             if let sessionID = resolveITermSession(for: alert), selectITermSession(sessionID) { return true }
 
         case "com.apple.Terminal":
-            if let tty = alert.tty, selectTerminalTab(tty) { return true }
+            if let tty = effectiveTTY, selectTerminalTab(tty) { return true }
 
         case "com.mitchellh.ghostty":
             // Ghostty 1.3+ AppleScript dictionary (terminals expose `tty`).
-            if let tty = alert.tty, selectGhosttyTerminal(tty) { return true }
+            if let tty = effectiveTTY, selectGhosttyTerminal(tty) { return true }
 
-        case "dev.warp.Warp-Stable", "dev.warp.Warp":
+        case let id where warpBundleIDs.contains(id):
             // Recent Warp exports WARP_FOCUS_URL (warp://session/<id>).
             if let url = TerminalFocusData.warpSessionURL(alert.warpFocusURL) {
                 NSWorkspace.shared.open(url)
@@ -102,6 +153,17 @@ enum TerminalFocuser {
             // Alacritty has no tabs and no scripting API. Best-effort window
             // focus via Accessibility when there is a unique cwd match.
             if let cwd = alert.cwd, focusAlacrittyWindow(cwd: cwd, bundleID: bundleID) { return true }
+
+        case let id where editorBundleIDs.contains(id):
+            // VS Code/Cursor/Zed integrated terminals have no external CLI to
+            // select a specific terminal tab. Raise the matching project
+            // window for Open, but report no exact focus so reply refuses to
+            // paste into the wrong terminal.
+            activate(bundleID)
+            if let cwd = alert.cwd, raiseWindowMatchingCwd(cwd: cwd, bundleID: bundleID) {
+                Log.write("focus: raised \(bundleID) window for \(cwd) (window-level only)")
+            }
+            return false
 
         default:
             break
@@ -146,8 +208,8 @@ enum TerminalFocuser {
         return result.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Whether the exact tab/session that produced an alert is the one on screen
-    /// right now. Returns nil when the terminal type can't report per-tab focus
+    /// Whether the exact tab/session/pane that produced an alert is on screen
+    /// right now. Returns nil when the surface can't report per-tab focus
     /// (caller falls back to whole-app detection). Requires macOS Automation
     /// permission where applicable; without it this returns nil and degrades
     /// gracefully.
@@ -157,38 +219,61 @@ enum TerminalFocuser {
                              itermSessionID: String?,
                              weztermPane: String? = nil,
                              kittyWindowID: String? = nil,
-                             kittyListenOn: String? = nil) -> Bool? {
+                             kittyListenOn: String? = nil,
+                             tmuxPane: String? = nil,
+                             tmuxSocket: String? = nil,
+                             zellijPane: String? = nil,
+                             zellijSession: String? = nil) -> Bool? {
         let id = bundleID ?? inferBundleID(termProgram: termProgram, explicit: nil)
+        let tmuxPaneID = TerminalFocusData.tmuxPaneID(tmuxPane)
+        let tmuxSocketPath = TerminalFocusData.tmuxSocketPath(tmuxSocket)
+        let zellijPaneID = TerminalFocusData.zellijPaneID(zellijPane)
+        let zellijSessionName = TerminalFocusData.zellijSessionName(zellijSession)
+        let clientTTY = tmuxPaneID.flatMap { tmuxClientTTY(pane: $0, socket: tmuxSocketPath) }
+        let effectiveTTY = clientTTY ?? tty
+
+        var base: Bool?
         switch id {
         case "com.apple.Terminal":
-            guard let tty, !tty.isEmpty else { return nil }
-            guard let current = currentTerminalTTY() else { return nil }
-            return current == tty
+            if let effectiveTTY, !effectiveTTY.isEmpty, let current = currentTerminalTTY() {
+                base = sameTTY(current, effectiveTTY)
+            }
 
         case "com.googlecode.iterm2":
-            guard let target = TerminalFocusData.itermSessionUUID(itermSessionID),
-                  let current = TerminalFocusData.itermSessionUUID(currentITermSessionID()) else {
-                return nil
+            let targetUUID: String?
+            if let clientTTY,
+               let match = listITermSessions().first(where: { sameTTY($0.tty, clientTTY) }) {
+                targetUUID = match.uuid
+            } else {
+                targetUUID = TerminalFocusData.itermSessionUUID(itermSessionID)
             }
-            return current == target
+            if let targetUUID, let current = TerminalFocusData.itermSessionUUID(currentITermSessionID()) {
+                base = current == targetUUID
+            }
 
         case "com.mitchellh.ghostty":
-            guard let tty, !tty.isEmpty else { return nil }
-            guard let current = currentGhosttyTTY() else { return nil }
-            return current == tty
+            if let effectiveTTY, !effectiveTTY.isEmpty, let current = currentGhosttyTTY() {
+                base = sameTTY(current, effectiveTTY)
+            }
 
         case "com.github.wez.wezterm":
-            guard let pane = TerminalFocusData.numericID(weztermPane) else { return nil }
-            return wezTermPaneIsActive(pane)
+            if let pane = TerminalFocusData.numericID(weztermPane) {
+                base = wezTermPaneIsActive(pane)
+            }
 
         case "net.kovidgoyal.kitty":
-            guard let windowID = TerminalFocusData.numericID(kittyWindowID),
-                  let listenOn = TerminalFocusData.kittyListenOn(kittyListenOn) else { return nil }
-            return kittyWindowIsFocused(windowID, listenOn: listenOn)
+            if let windowID = TerminalFocusData.numericID(kittyWindowID),
+               let listenOn = TerminalFocusData.kittyListenOn(kittyListenOn) {
+                base = kittyWindowIsFocused(windowID, listenOn: listenOn)
+            }
 
         default:
-            return nil
+            base = nil
         }
+
+        let tmuxCheck: Bool? = tmuxPaneID.map { tmuxPaneIsActive(pane: $0, socket: tmuxSocketPath) } ?? nil
+        let zellijCheck: Bool? = zellijPaneID.map { zellijPaneIsFocused(pane: $0, session: zellijSessionName) } ?? nil
+        return TerminalFocusData.combineFocus([base, tmuxCheck, zellijCheck])
     }
 
     // MARK: - Terminal.app
@@ -236,6 +321,16 @@ enum TerminalFocuser {
     static func resolveITermSession(for alert: PendingAlert) -> String? {
         let sessions = listITermSessions()
         guard !sessions.isEmpty else { return nil }
+
+        // Inside tmux the pane's ITERM_SESSION_ID may belong to the server's
+        // original environment; the attached tmux client's tty identifies the
+        // actual iTerm2 tab hosting the session.
+        if let tmuxPane = TerminalFocusData.tmuxPaneID(alert.tmuxPane),
+           let clientTTY = tmuxClientTTY(pane: tmuxPane, socket: TerminalFocusData.tmuxSocketPath(alert.tmuxSocket)),
+           let match = sessions.first(where: { sameTTY($0.tty, clientTTY) }) {
+            Log.write("focus: resolved iTerm session by tmux client tty")
+            return match.uuid
+        }
 
         let reported = TerminalFocusData.itermSessionUUID(alert.itermSessionID)
         if let reported, sessions.contains(where: { $0.uuid == reported }) {
@@ -537,6 +632,202 @@ enum TerminalFocuser {
         if title.contains(fullPath) { return true }
         if basename.count >= 4, title.contains(basename) { return true }
         return false
+    }
+
+    // MARK: - tmux
+
+    private static func tmuxExecutable() -> String? {
+        findExecutableInPath(named: "tmux", extras: [
+            "$HOME/.local/bin/tmux",
+            "$HOME/bin/tmux",
+            "/opt/homebrew/bin/tmux",
+            "/usr/local/bin/tmux",
+            "/opt/local/bin/tmux",
+            "/usr/bin/tmux",
+        ])
+    }
+
+    private static func tmuxArguments(socket: String?, _ arguments: [String] = []) -> [String] {
+        if let socket = TerminalFocusData.tmuxSocketPath(socket) {
+            return ["-S", socket] + arguments
+        }
+        return arguments
+    }
+
+    private static func tmuxDisplayMessage(pane: String, socket: String?, format: String) -> String? {
+        guard let tmux = tmuxExecutable(),
+              let result = runProcess(tmux, tmuxArguments(socket: socket) +
+                                      ["display-message", "-p", "-t", pane, format]),
+              result.status == 0 else { return nil }
+        let value = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    /// The host terminal tty of the tmux client currently attached to the
+    /// pane's session (e.g. `/dev/ttys001`). Inside tmux the pane's own tty is
+    /// not the outer terminal tab, so this is what we use to focus the host.
+    private static func tmuxClientTTY(pane: String, socket: String?) -> String? {
+        guard let sessionID = tmuxDisplayMessage(pane: pane, socket: socket, format: "#{session_id}"),
+              let tmux = tmuxExecutable(),
+              let result = runProcess(tmux, tmuxArguments(socket: socket) +
+                                      ["list-clients", "-F", "#{client_activity}\t#{client_tty}\t#{session_id}"]),
+              result.status == 0 else { return nil }
+        var best: (activity: Int, tty: String)?
+        for line in result.stdout.split(separator: "\n") {
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard parts.count == 3, parts[2] == sessionID, parts[1].hasPrefix("/dev/") else { continue }
+            let activity = Int(parts[0]) ?? 0
+            if best == nil || activity > best!.activity {
+                best = (activity, parts[1])
+            }
+        }
+        return best?.tty
+    }
+
+    /// Selects the tmux window and pane (switching the attached session's view).
+    private static func selectTmuxPane(_ pane: String, socket: String?) -> Bool {
+        guard let tmux = tmuxExecutable() else {
+            Log.write("tmux: executable not found")
+            return false
+        }
+        let args = tmuxArguments(socket: socket)
+        guard let windowID = tmuxDisplayMessage(pane: pane, socket: socket, format: "#{window_id}") else {
+            Log.write("tmux: pane \(pane) not found")
+            return false
+        }
+        let window = runProcess(tmux, args + ["select-window", "-t", windowID])
+        let target = runProcess(tmux, args + ["select-pane", "-t", pane])
+        let ok = window?.status == 0 && target?.status == 0
+        if !ok { Log.write("tmux: couldn't select pane \(pane)") }
+        return ok
+    }
+
+    private static func tmuxPaneIsActive(pane: String, socket: String?) -> Bool? {
+        guard let output = tmuxDisplayMessage(pane: pane, socket: socket,
+                                              format: "#{pane_active} #{window_active}") else {
+            return nil
+        }
+        return TerminalFocusData.tmuxPaneActive(from: output)
+    }
+
+    // MARK: - zellij
+
+    private static func zellijExecutable() -> String? {
+        findExecutableInPath(named: "zellij", extras: [
+            "$HOME/.cargo/bin/zellij",
+            "$HOME/.local/bin/zellij",
+            "/opt/homebrew/bin/zellij",
+            "/usr/local/bin/zellij",
+            "/opt/local/bin/zellij",
+            "/usr/bin/zellij",
+        ])
+    }
+
+    private static func zellijArguments(session: String?, _ arguments: [String] = []) -> [String] {
+        if let session = TerminalFocusData.zellijSessionName(session) {
+            return ["--session", session] + arguments
+        }
+        return arguments
+    }
+
+    private static func zellijPaneState(pane: String, session: String?) -> TerminalFocusData.ZellijPaneState? {
+        guard let zellij = zellijExecutable(),
+              let result = runProcess(zellij, zellijArguments(session: session) +
+                                      ["action", "list-panes", "--json"]),
+              result.status == 0 else { return nil }
+        return TerminalFocusData.zellijPaneState(pane: pane, panesJSON: Data(result.stdout.utf8))
+    }
+
+    /// Selects the Zellij tab containing the pane, then focuses the pane.
+    private static func selectZellijPane(_ pane: String, session: String?) -> Bool {
+        guard let zellij = zellijExecutable() else {
+            Log.write("zellij: executable not found")
+            return false
+        }
+        let base = zellijArguments(session: session)
+        if let state = zellijPaneState(pane: pane, session: session) {
+            _ = runProcess(zellij, base + ["action", "go-to-tab-by-id", String(state.tabID)])
+        }
+        guard let result = runProcess(zellij, base + ["action", "focus-pane-id", pane]),
+              result.status == 0 else {
+            Log.write("zellij: couldn't focus pane \(pane)")
+            return false
+        }
+        return true
+    }
+
+    private static func zellijPaneIsFocused(pane: String, session: String?) -> Bool? {
+        zellijPaneState(pane: pane, session: session)?.isFocused
+    }
+
+    // MARK: - Editor windows (window-level assist for Open)
+
+    /// Raises the editor window whose title/document matches the alert's
+    /// working directory. This gives Open a useful landing window for VS
+    /// Code/Cursor/Zed, while `focus` still reports false so replies are not
+    /// pasted into an unverified integrated terminal.
+    private static func raiseWindowMatchingCwd(cwd: String, bundleID: String) -> Bool {
+        guard AXIsProcessTrusted(),
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else {
+            return false
+        }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let windows = windowsRef as? [AXUIElement] else { return false }
+
+        let fullPath = normalizePath(cwd)
+        let basename = (fullPath as NSString).lastPathComponent
+        var matches: [AXUIElement] = []
+        for window in windows {
+            var titleRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
+            let title = (titleRef as? String) ?? ""
+            var docRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &docRef)
+            let doc = (docRef as? String) ?? ""
+            if windowMatchesCwd(title: title, document: doc, fullPath: fullPath, basename: basename) {
+                matches.append(window)
+            }
+        }
+        guard matches.count == 1 else { return false }
+        let window = matches[0]
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        return true
+    }
+
+    private static func windowMatchesCwd(title: String, document: String,
+                                         fullPath: String, basename: String) -> Bool {
+        if document == fullPath || document == "file://" + fullPath { return true }
+        if title.contains(fullPath) { return true }
+        if basename.count >= 3, title.contains(basename) { return true }
+        return false
+    }
+
+    private static func sameTTY(_ a: String, _ b: String) -> Bool {
+        func normalize(_ value: String) -> String {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.hasPrefix("/dev/") ? String(trimmed.dropFirst(5)) : trimmed
+        }
+        return normalize(a) == normalize(b)
+    }
+
+    private static func findExecutableInPath(named name: String, extras: [String]) -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var paths = extras
+        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in pathEnv.split(separator: ":") {
+                paths.append(String(dir) + "/" + name)
+            }
+        }
+        for candidate in paths {
+            let path = candidate.replacingOccurrences(of: "$HOME", with: home)
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        return nil
     }
 
     // MARK: - Subprocess helper

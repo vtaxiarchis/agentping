@@ -20,6 +20,10 @@ public struct HistoryEntry: Codable, Identifiable {
     public let weztermPane: String?
     public let kittyWindowID: String?
     public let kittyListenOn: String?
+    public let tmuxPane: String?
+    public let tmuxSocket: String?
+    public let zellijPane: String?
+    public let zellijSession: String?
 
     public init(alert: PendingAlert) {
         self.id = alert.id
@@ -38,6 +42,10 @@ public struct HistoryEntry: Codable, Identifiable {
         self.weztermPane = alert.weztermPane
         self.kittyWindowID = alert.kittyWindowID
         self.kittyListenOn = alert.kittyListenOn
+        self.tmuxPane = alert.tmuxPane
+        self.tmuxSocket = alert.tmuxSocket
+        self.zellijPane = alert.zellijPane
+        self.zellijSession = alert.zellijSession
     }
 
     public var alertKind: AlertKind {
@@ -61,6 +69,10 @@ public struct HistoryEntry: Codable, Identifiable {
             weztermPane: weztermPane,
             kittyWindowID: kittyWindowID,
             kittyListenOn: kittyListenOn,
+            tmuxPane: tmuxPane,
+            tmuxSocket: tmuxSocket,
+            zellijPane: zellijPane,
+            zellijSession: zellijSession,
             receivedAt: receivedAt
         )
     }

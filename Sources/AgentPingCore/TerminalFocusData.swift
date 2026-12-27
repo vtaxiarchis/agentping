@@ -101,4 +101,95 @@ public enum TerminalFocusData {
         }
         return nil
     }
+
+    // MARK: - tmux / zellij multiplexers
+
+    /// A tmux pane identifier such as `%3`.
+    public static func tmuxPaneID(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.count >= 2, value.count <= 12, value.hasPrefix("%") else { return nil }
+        let digits = value.dropFirst()
+        guard digits.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }) else { return nil }
+        return value
+    }
+
+    /// The first field of `TMUX` (the tmux server socket path), e.g.
+    /// `/private/tmp/tmux-501/default`.
+    public static func tmuxSocketPath(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.count <= 512, value.hasPrefix("/"), !value.contains("..") else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-@+")
+        guard value.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return value
+    }
+
+    /// Parses the `#{pane_active} #{window_active}` output of
+    /// `tmux display-message`. Both must be `1` for the pane to be visible.
+    public static func tmuxPaneActive(from output: String) -> Bool? {
+        let parts = output.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init)
+        guard parts.count >= 2, ["0", "1"].contains(parts[0]), ["0", "1"].contains(parts[1]) else { return nil }
+        return parts[0] == "1" && parts[1] == "1"
+    }
+
+    /// A Zellij terminal pane identifier, normalized to `terminal_<n>`.
+    public static func zellijPaneID(_ raw: String?) -> String? {
+        guard let number = zellijPaneNumber(raw) else { return nil }
+        return "terminal_\(number)"
+    }
+
+    /// The Zellij session name passed to `zellij --session <name>`.
+    public static func zellijSessionName(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.count <= 128, !value.hasPrefix("-") else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_. -")
+        guard value.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return value
+    }
+
+    public struct ZellijPaneState: Equatable {
+        public let tabID: Int
+        public let isFocused: Bool
+
+        public init(tabID: Int, isFocused: Bool) {
+            self.tabID = tabID
+            self.isFocused = isFocused
+        }
+    }
+
+    private static func zellijPaneNumber(_ raw: String?) -> Int? {
+        guard let raw else { return nil }
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("terminal_") { value.removeFirst("terminal_".count) }
+        guard !value.isEmpty, value.count <= 10,
+              value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }) else { return nil }
+        return Int(value)
+    }
+
+    /// Parses `zellij action list-panes --json` and returns the focused/tab
+    /// state for the terminal pane matching `pane`.
+    public static func zellijPaneState(pane: String, panesJSON: Data) -> ZellijPaneState? {
+        guard let number = zellijPaneNumber(pane),
+              let object = try? JSONSerialization.jsonObject(with: panesJSON),
+              let entries = object as? [[String: Any]] else { return nil }
+        for entry in entries {
+            guard let id = (entry["id"] as? NSNumber)?.intValue, id == number else { continue }
+            if (entry["is_plugin"] as? Bool) == true { return nil }
+            let tabID = (entry["tab_id"] as? NSNumber)?.intValue ?? 0
+            let focused = (entry["is_focused"] as? NSNumber)?.boolValue ?? false
+            return ZellijPaneState(tabID: tabID, isFocused: focused)
+        }
+        return nil
+    }
+
+    /// Combines per-surface focus checks: any explicit `false` wins, any `true`
+    /// resolves the result, and all-`nil` stays unknown.
+    public static func combineFocus(_ values: [Bool?]) -> Bool? {
+        if values.contains(false) { return false }
+        if values.contains(true) { return true }
+        return nil
+    }
+
 }

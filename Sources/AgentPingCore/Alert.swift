@@ -82,6 +82,10 @@ public struct PendingAlert: Identifiable {
     public var weztermPane: String?
     public var kittyWindowID: String?
     public var kittyListenOn: String?
+    public var tmuxPane: String?
+    public var tmuxSocket: String?
+    public var zellijPane: String?
+    public var zellijSession: String?
     public var receivedAt: Date
     public var silentlyDelivered: Bool
 
@@ -99,6 +103,10 @@ public struct PendingAlert: Identifiable {
                 weztermPane: String? = nil,
                 kittyWindowID: String? = nil,
                 kittyListenOn: String? = nil,
+                tmuxPane: String? = nil,
+                tmuxSocket: String? = nil,
+                zellijPane: String? = nil,
+                zellijSession: String? = nil,
                 receivedAt: Date = Date(),
                 silentlyDelivered: Bool = false) {
         self.id = UUID()
@@ -116,6 +124,10 @@ public struct PendingAlert: Identifiable {
         self.weztermPane = weztermPane
         self.kittyWindowID = kittyWindowID
         self.kittyListenOn = kittyListenOn
+        self.tmuxPane = tmuxPane
+        self.tmuxSocket = tmuxSocket
+        self.zellijPane = zellijPane
+        self.zellijSession = zellijSession
         self.receivedAt = receivedAt
         self.silentlyDelivered = silentlyDelivered
     }
@@ -138,6 +150,10 @@ public struct HookPayload {
     public var weztermPane: String?
     public var kittyWindowID: String?
     public var kittyListenOn: String?
+    public var tmuxPane: String?
+    public var tmuxSocket: String?
+    public var zellijPane: String?
+    public var zellijSession: String?
     public var transcriptPath: String?
 
     public init() {}
@@ -162,6 +178,10 @@ public struct HookPayload {
         if let v = headers["x-agentping-wezterm-pane"], !v.isEmpty { payload.weztermPane = v }
         if let v = headers["x-agentping-kitty-window"], !v.isEmpty { payload.kittyWindowID = v }
         if let v = headers["x-agentping-kitty-listen-on"], !v.isEmpty { payload.kittyListenOn = v }
+        if let v = headers["x-agentping-tmux-pane"], !v.isEmpty { payload.tmuxPane = v }
+        if let v = headers["x-agentping-tmux-socket"], !v.isEmpty { payload.tmuxSocket = v }
+        if let v = headers["x-agentping-zellij-pane"], !v.isEmpty { payload.zellijPane = v }
+        if let v = headers["x-agentping-zellij-session"], !v.isEmpty { payload.zellijSession = v }
 
         if !body.isEmpty,
            let object = try? JSONSerialization.jsonObject(with: body),
@@ -211,6 +231,10 @@ public struct HookPayload {
             if payload.weztermPane == nil { payload.weztermPane = string(json["weztermPane"]) }
             if payload.kittyWindowID == nil { payload.kittyWindowID = string(json["kittyWindowID"]) }
             if payload.kittyListenOn == nil { payload.kittyListenOn = string(json["kittyListenOn"]) }
+            if payload.tmuxPane == nil { payload.tmuxPane = string(json["tmuxPane"]) }
+            if payload.tmuxSocket == nil { payload.tmuxSocket = string(json["tmuxSocket"]) }
+            if payload.zellijPane == nil { payload.zellijPane = string(json["zellijPane"]) }
+            if payload.zellijSession == nil { payload.zellijSession = string(json["zellijSession"]) }
         } else if let text = String(data: body, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             payload.message = text

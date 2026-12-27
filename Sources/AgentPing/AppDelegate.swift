@@ -185,7 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             warpFocusURL: value("warpFocusURL"),
             weztermPane: value("weztermPane"),
             kittyWindowID: value("kittyWindowID"),
-            kittyListenOn: value("kittyListenOn")
+            kittyListenOn: value("kittyListenOn"),
+            tmuxPane: value("tmuxPane"),
+            tmuxSocket: value("tmuxSocket"),
+            zellijPane: value("zellijPane"),
+            zellijSession: value("zellijSession")
         )
     }
 
