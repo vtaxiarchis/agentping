@@ -57,8 +57,10 @@ public enum OpenCodeTerminalData {
             guard parts.count >= 4,
                   parts[0].unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }),
                   parts[1].unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }) else { continue }
+            let command = parts[3].trimmingCharacters(in: .whitespaces)
+            guard !command.isEmpty else { continue }
             entries.append(OpenCodeProcessEntry(pid: parts[0], ppid: parts[1],
-                                                tty: parts[2], command: parts[3]))
+                                                tty: parts[2], command: command))
         }
         return entries
     }
