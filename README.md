@@ -66,10 +66,13 @@ that tell it when something needs your attention.
   Terminal.app, iTerm2, Ghostty, Warp release channels, WezTerm, kitty,
   **tmux** and **Zellij** panes, plus **VS Code, Cursor, VSCodium, Windsurf
   and Insiders** integrated terminals via the bundled **AgentPing Focus**
-  companion extension (install it from Setup). For **Zed**, AgentPing uses
-  `zed --focus-terminal` automatically when the installed Zed CLI supports it;
-  until then Zed gets window-level focus and replies stay disabled there.
-  Alacritty is best-effort per window.
+  companion extension (install it from Setup). For **OpenCode**, AgentPing
+  resolves the live TUI process and its current terminal identity from the
+  process list, so alerts follow the TUI even when OpenCode's long-lived
+  service carries stale terminal environment variables. For **Zed**, AgentPing
+  uses `zed --focus-terminal` automatically when the installed Zed CLI
+  supports it; until then Zed gets window-level focus and replies stay disabled
+  there. Alacritty is best-effort per window.
 - **Global hotkey** — press **⌃⌥A** from any app to jump straight to the newest
   waiting agent (can be disabled in Settings).
 - **Smart details**: a glassy card with a glowing source badge, colored kind pill,
@@ -287,7 +290,11 @@ Type a short answer and press Return (or click **Send**):
 
 - **OpenCode** — replies are sent with `opencode api session.prompt` using the
   alert's session ID, so they always land in the session that raised the alert
-  even when several OpenCode sessions are open.
+  even when several OpenCode sessions are open. Clicking Open refreshes the
+  alert from the live OpenCode TUI process (`ps` + `lsof` cwd/TTY/terminal env),
+  fixing stale service environments in iTerm2, VS Code-family editors,
+  Terminal.app and tmux/Zellij; if several TUIs share the same directory it
+  distinguishes by reported TTY and avoids guessing when ambiguous.
 - **Claude Code / Copilot CLI** — AgentPing focuses the exact terminal tab,
   pastes the reply and presses Return. Inside **tmux** it selects the target
   window/pane (`tmux select-window` / `select-pane`) and resolves the hosting
@@ -476,8 +483,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.6.0
-git push origin v1.6.0
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a

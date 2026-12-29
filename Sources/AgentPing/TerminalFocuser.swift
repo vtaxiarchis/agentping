@@ -103,12 +103,165 @@ enum TerminalFocuser {
         return alert.tty
     }
 
+    // MARK: - OpenCode live TUI resolution
+
+    private struct LiveOpenCodeTerminal {
+        let pid: String
+        let tty: String
+        let cwd: String?
+        let environment: [String: String]
+        let bundleID: String?
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+
+    private static func tmuxSocket(from environment: [String: String]) -> String? {
+        guard let raw = nonEmpty(environment["TMUX"]) else { return nil }
+        let socket = raw.split(separator: ",", maxSplits: 1).first.map(String.init)
+        return TerminalFocusData.tmuxSocketPath(socket)
+    }
+
+    private static func openCodeProcessEnvironment(pid: String) -> [String: String] {
+        guard let result = runProcess("/bin/ps", ["eww", "-p", pid, "-o", "command="], timeout: 1.2) else {
+            return [:]
+        }
+        return OpenCodeTerminalData.parseProcessEnvironment(result.stdout)
+    }
+
+    private static func openCodeProcessCwd(pid: String) -> String? {
+        guard let result = runProcess("/usr/sbin/lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], timeout: 1.2),
+              result.status == 0 else { return nil }
+        return OpenCodeTerminalData.parseLsofCwd(result.stdout)
+    }
+
+    private static func ancestorBundleID(pid: String, entries: [OpenCodeProcessEntry]) -> String? {
+        var byPID: [String: OpenCodeProcessEntry] = [:]
+        for entry in entries { byPID[entry.pid] = entry }
+
+        var current = byPID[pid]?.ppid
+        var hops = 0
+        while let ancestorPID = current, hops < 16 {
+            if let entry = byPID[ancestorPID] {
+                if let range = entry.command.range(of: ".app/") {
+                    let appPath = String(entry.command[..<range.lowerBound]) + ".app"
+                    if let bundle = Bundle(path: appPath)?.bundleIdentifier, !bundle.isEmpty {
+                        return bundle
+                    }
+                }
+            }
+            if let pidValue = pid_t(ancestorPID),
+               let app = NSRunningApplication(processIdentifier: pidValue),
+               let bundle = app.bundleIdentifier, !bundle.isEmpty {
+                return bundle
+            }
+            guard let entry = byPID[ancestorPID], entry.ppid != ancestorPID, entry.ppid != "0" else { break }
+            current = entry.ppid
+            hops += 1
+        }
+        return nil
+    }
+
+    /// Finds the live OpenCode TUI process and returns its terminal identity.
+    /// The plugin runs in OpenCode's long-lived service process, whose
+    /// environment can be stale; the TUI process itself carries the actual
+    /// TTY, TERM_PROGRAM, tmux/Zellij/Warp/iTerm identifiers and bundle.
+    private static func resolveLiveOpenCodeTerminal(cwd: String?, reportedTTY: String?) -> LiveOpenCodeTerminal? {
+        guard let result = runProcess("/bin/ps", ["-ax", "-o", "pid=,ppid=,tty=,command="], timeout: 1.5) else {
+            return nil
+        }
+        let entries = OpenCodeTerminalData.parseProcessEntries(result.stdout)
+        let tuiEntries = entries.filter { OpenCodeTerminalData.isOpenCodeTUI(entry: $0) }
+        guard !tuiEntries.isEmpty else { return nil }
+
+        var candidates: [OpenCodeTerminalCandidate] = []
+        for entry in tuiEntries {
+            let environment = openCodeProcessEnvironment(pid: entry.pid)
+            let cwd = openCodeProcessCwd(pid: entry.pid) ?? nonEmpty(environment["PWD"])
+            let bundle = ancestorBundleID(pid: entry.pid, entries: entries)
+            candidates.append(OpenCodeTerminalCandidate(pid: entry.pid,
+                                                        ppid: entry.ppid,
+                                                        tty: entry.tty,
+                                                        command: entry.command,
+                                                        cwd: cwd,
+                                                        environment: environment,
+                                                        bundleID: bundle))
+        }
+        guard let chosen = OpenCodeTerminalData.selectOpenCodeCandidate(candidates,
+                                                                        alertCwd: cwd,
+                                                                        reportedTTY: reportedTTY) else {
+            Log.write("focus: multiple/ambiguous live OpenCode TUIs; keeping reported terminal identity")
+            return nil
+        }
+        guard let tty = TerminalFocusData.normalizeTTY(chosen.tty) else { return nil }
+        let bundle = chosen.bundleID ?? nonEmpty(chosen.environment["__CFBundleIdentifier"])
+        return LiveOpenCodeTerminal(pid: chosen.pid, tty: tty, cwd: chosen.cwd,
+                                    environment: chosen.environment, bundleID: bundle)
+    }
+
+    private static func applyLiveOpenCodeIdentity(_ live: LiveOpenCodeTerminal, to alert: inout PendingAlert) {
+        let env = live.environment
+        alert.tty = live.tty
+        alert.bundleID = live.bundleID
+        alert.termProgram = nonEmpty(env["TERM_PROGRAM"])
+        alert.itermSessionID = nonEmpty(env["ITERM_SESSION_ID"])
+        alert.warpFocusURL = nonEmpty(env["WARP_FOCUS_URL"])
+        alert.weztermPane = nonEmpty(env["WEZTERM_PANE"])
+        alert.kittyWindowID = nonEmpty(env["KITTY_WINDOW_ID"])
+        alert.kittyListenOn = nonEmpty(env["KITTY_LISTEN_ON"])
+        alert.tmuxPane = nonEmpty(env["TMUX_PANE"])
+        alert.tmuxSocket = tmuxSocket(from: env)
+        alert.zellijPane = nonEmpty(env["ZELLIJ_PANE_ID"])
+        alert.zellijSession = nonEmpty(env["ZELLIJ_SESSION_NAME"])
+    }
+
+    /// Returns a copy of an OpenCode alert with terminal identity refreshed
+    /// from the live TUI process. Non-OpenCode alerts are returned untouched.
+    static func resolvingOpenCodeTerminal(_ alert: PendingAlert) -> PendingAlert {
+        guard alert.source.caseInsensitiveCompare("OpenCode") == .orderedSame else { return alert }
+        guard let live = resolveLiveOpenCodeTerminal(cwd: alert.cwd, reportedTTY: alert.tty) else {
+            return alert
+        }
+        var resolved = alert
+        applyLiveOpenCodeIdentity(live, to: &resolved)
+        Log.write("focus: resolved live OpenCode TUI pid \(live.pid) on \(live.tty)")
+        return resolved
+    }
+
+    /// Same live TUI resolution for incoming hook payloads so stored alerts,
+    /// notifications, suppression and history all carry the live terminal.
+    static func resolvingOpenCodePayload(_ payload: HookPayload) -> HookPayload {
+        guard payload.source.caseInsensitiveCompare("OpenCode") == .orderedSame else { return payload }
+        guard let live = resolveLiveOpenCodeTerminal(cwd: payload.cwd, reportedTTY: payload.tty) else {
+            return payload
+        }
+        var resolved = payload
+        let env = live.environment
+        resolved.tty = live.tty
+        resolved.bundleID = live.bundleID
+        resolved.termProgram = nonEmpty(env["TERM_PROGRAM"])
+        resolved.itermSessionID = nonEmpty(env["ITERM_SESSION_ID"])
+        resolved.warpFocusURL = nonEmpty(env["WARP_FOCUS_URL"])
+        resolved.weztermPane = nonEmpty(env["WEZTERM_PANE"])
+        resolved.kittyWindowID = nonEmpty(env["KITTY_WINDOW_ID"])
+        resolved.kittyListenOn = nonEmpty(env["KITTY_LISTEN_ON"])
+        resolved.tmuxPane = nonEmpty(env["TMUX_PANE"])
+        resolved.tmuxSocket = tmuxSocket(from: env)
+        resolved.zellijPane = nonEmpty(env["ZELLIJ_PANE_ID"])
+        resolved.zellijSession = nonEmpty(env["ZELLIJ_SESSION_NAME"])
+        Log.write("focus: resolved live OpenCode TUI pid \(live.pid) on \(live.tty) for incoming alert")
+        return resolved
+    }
+
     /// Brings the alert's terminal forward. Returns true when the exact
     /// tab/session/window/pane was selected (or a deep link was opened) and
     /// false when only whole-app/window activation was possible. Callers that
     /// paste a reply use the return value to avoid typing into the wrong tab.
     @discardableResult
-    static func focus(_ alert: PendingAlert, fallbackBundleID: String?) -> Bool {
+    static func focus(_ alert: PendingAlert, fallbackBundleID: String?, resolveOpenCode: Bool = true) -> Bool {
+        let alert = resolveOpenCode ? resolvingOpenCodeTerminal(alert) : alert
         let bundleID = targetBundleID(for: alert, fallbackBundleID: fallbackBundleID)
 
         guard let bundleID else {
