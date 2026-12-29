@@ -44,8 +44,12 @@ final class AlertCenter {
 
     // MARK: - Events
 
-    func ingest(_ payload: HookPayload, force: Bool = false) {
+    func ingest(_ rawPayload: HookPayload, force: Bool = false) {
         assert(Thread.isMainThread)
+        // OpenCode's plugin runs in a long-lived service process whose terminal
+        // env can point at an older tab/terminal. Resolve the live TUI process
+        // (ps/lsof) so bundleID, tab focus, suppression and history all use it.
+        let payload = TerminalFocuser.resolvingOpenCodePayload(rawPayload)
 
         let bundleID = TerminalFocuser.inferBundleID(termProgram: payload.termProgram,
                                                       explicit: payload.bundleID)
@@ -244,7 +248,8 @@ final class AlertCenter {
     }
 
     func focus(_ alert: PendingAlert) {
-        TerminalFocuser.focus(alert, fallbackBundleID: lastTerminalBundleID)
+        let resolved = TerminalFocuser.resolvingOpenCodeTerminal(alert)
+        TerminalFocuser.focus(resolved, fallbackBundleID: lastTerminalBundleID, resolveOpenCode: false)
         remove(alert.id)
     }
 

@@ -680,6 +680,90 @@ final class AgentPingTests: XCTestCase {
         }
     }
 
+    // MARK: - OpenCode live TUI resolution
+
+    func testOpenCodeProcessParsing() {
+        let ps = """
+         67006 66954 ttys001  opencode
+         67007 67006 ??       /Users/me/.opencode/bin/opencode serve --service
+         67008 67007 ??       /Users/me/.cache/opencode/bin/opencode-pty daemon --runtime-dir /tmp/pty
+         70000 69999 ttys002  /opt/homebrew/bin/opencode -s ses_1 /tmp/project
+         70001 70000 ttys002  claude
+        """
+        let entries = OpenCodeTerminalData.parseProcessEntries(ps)
+        XCTAssertEqual(entries.count, 5)
+        XCTAssertEqual(entries[0].pid, "67006")
+        XCTAssertEqual(entries[0].ppid, "66954")
+        XCTAssertEqual(entries[0].tty, "ttys001")
+        XCTAssertEqual(entries[0].command, "opencode")
+        let tuis = entries.filter { OpenCodeTerminalData.isOpenCodeTUI(entry: $0) }.map(\.pid)
+        XCTAssertEqual(tuis, ["67006", "70000"])
+
+        // A terminal-attached server subcommand is not a TUI.
+        let serverWithTTY = OpenCodeProcessEntry(pid: "1", ppid: "0", tty: "ttys003",
+                                                 command: "/opt/homebrew/bin/opencode serve --service")
+        XCTAssertFalse(OpenCodeTerminalData.isOpenCodeTUI(entry: serverWithTTY))
+
+        let lsof = "p67006\nfcwd\nn/Users/vtaxiarchis/Repos\n"
+        XCTAssertEqual(OpenCodeTerminalData.parseLsofCwd(lsof), "/Users/vtaxiarchis/Repos")
+        XCTAssertNil(OpenCodeTerminalData.parseLsofCwd("p67006\nfcwd\n"))
+
+        let envOutput = "opencode TERM_SESSION_ID=w0t1p0:UUID ITERM_SESSION_ID=w0t1p0:UUID TERM_PROGRAM=iTerm.app __CFBundleIdentifier=com.googlecode.iterm2 TMUX=/private/tmp/tmux-501/default,123,0 TMUX_PANE=%3 PWD=/Users/vtaxiarchis/Repos"
+        let env = OpenCodeTerminalData.parseProcessEnvironment(envOutput)
+        XCTAssertEqual(env["TERM_PROGRAM"], "iTerm.app")
+        XCTAssertEqual(env["ITERM_SESSION_ID"], "w0t1p0:UUID")
+        XCTAssertEqual(env["__CFBundleIdentifier"], "com.googlecode.iterm2")
+        XCTAssertEqual(env["TMUX"], "/private/tmp/tmux-501/default,123,0")
+        XCTAssertEqual(env["TMUX_PANE"], "%3")
+    }
+
+    func testOpenCodeCandidateSelection() {
+        let repoA = OpenCodeTerminalCandidate(pid: "1", ppid: "0", tty: "ttys001",
+                                              command: "opencode", cwd: "/tmp/project-a")
+        let repoB = OpenCodeTerminalCandidate(pid: "2", ppid: "0", tty: "ttys002",
+                                              command: "opencode", cwd: "/tmp/project-b")
+        // Unique cwd match wins even with several live TUIs.
+        XCTAssertEqual(OpenCodeTerminalData.selectOpenCodeCandidate([repoA, repoB],
+                                                                    alertCwd: "/tmp/project-b",
+                                                                    reportedTTY: "/dev/ttys999"), repoB)
+        // Trailing slash / path normalization.
+        XCTAssertEqual(OpenCodeTerminalData.selectOpenCodeCandidate([repoA, repoB],
+                                                                    alertCwd: "/tmp/project-a/",
+                                                                    reportedTTY: nil), repoA)
+
+        // Two TUIs in the same directory: use the reported TTY only when it
+        // distinguishes one unambiguously; otherwise refuse to guess.
+        let sameA = OpenCodeTerminalCandidate(pid: "1", ppid: "0", tty: "ttys001",
+                                              command: "opencode", cwd: "/tmp/project-a")
+        let sameB = OpenCodeTerminalCandidate(pid: "2", ppid: "0", tty: "ttys002",
+                                              command: "opencode", cwd: "/tmp/project-a")
+        XCTAssertEqual(OpenCodeTerminalData.selectOpenCodeCandidate([sameA, sameB],
+                                                                    alertCwd: "/tmp/project-a",
+                                                                    reportedTTY: "ttys002"), sameB)
+        XCTAssertNil(OpenCodeTerminalData.selectOpenCodeCandidate([sameA, sameB],
+                                                                  alertCwd: "/tmp/project-a",
+                                                                  reportedTTY: "ttys999"))
+        XCTAssertNil(OpenCodeTerminalData.selectOpenCodeCandidate([sameA, sameB],
+                                                                  alertCwd: "/tmp/project-a",
+                                                                  reportedTTY: nil))
+
+        // A TUI launched with a directory argument from elsewhere.
+        let argMatch = OpenCodeTerminalCandidate(pid: "3", ppid: "0", tty: "ttys003",
+                                                 command: "opencode -s ses_1 /tmp/project-a",
+                                                 cwd: "/Users/me")
+        XCTAssertEqual(OpenCodeTerminalData.selectOpenCodeCandidate([argMatch, repoB],
+                                                                    alertCwd: "/tmp/project-a",
+                                                                    reportedTTY: nil), argMatch)
+
+        // Single TUI always resolves, even if its cwd differs from the event.
+        XCTAssertEqual(OpenCodeTerminalData.selectOpenCodeCandidate([repoA],
+                                                                    alertCwd: "/tmp/elsewhere",
+                                                                    reportedTTY: nil), repoA)
+        XCTAssertNil(OpenCodeTerminalData.selectOpenCodeCandidate([],
+                                                                  alertCwd: "/tmp/project-a",
+                                                                  reportedTTY: "ttys001"))
+    }
+
     // MARK: - Contrast
 
     func testContrastRatioKnownValues() {

@@ -28,7 +28,12 @@ final class ReplySender {
         guard Settings.shared.replyEnabled else { return false }
         guard let text = BannerReply.normalize(raw) else { return false }
 
-        guard let target = TerminalFocuser.targetBundleID(for: alert, fallbackBundleID: fallbackBundleID) else {
+        // OpenCode's plugin runs in a long-lived service with potentially
+        // stale terminal env; refresh the alert from the live TUI process
+        // before choosing the target app/focus path.
+        let prepared = TerminalFocuser.resolvingOpenCodeTerminal(alert)
+
+        guard let target = TerminalFocuser.targetBundleID(for: prepared, fallbackBundleID: fallbackBundleID) else {
             Log.write("reply: no target terminal for alert from \(alert.source)")
             NSSound.beep()
             return false
@@ -44,10 +49,10 @@ final class ReplySender {
         // service. Pasting into the terminal would land in whichever session
         // is currently visible, not necessarily the one that raised the
         // alert. Deliver OpenCode replies through its own API by session ID.
-        if alert.source.caseInsensitiveCompare("OpenCode") == .orderedSame,
-           let sessionID = alert.sessionID,
+        if prepared.source.caseInsensitiveCompare("OpenCode") == .orderedSame,
+           let sessionID = prepared.sessionID,
            isValidOpenCodeSessionID(sessionID) {
-            return sendOpenCodeReply(text, sessionID: sessionID, alert: alert)
+            return sendOpenCodeReply(text, sessionID: sessionID, alert: prepared)
         }
 
         guard ensureControlAccess(for: target) else { return false }
@@ -59,19 +64,19 @@ final class ReplySender {
         // Resolve a possibly-stale iTerm2 session (OpenCode's background
         // service keeps the environment of the terminal that started it) and
         // use the resolved session for both focusing and verification.
-        var effectiveAlert = alert
+        var effectiveAlert = prepared
         if target.caseInsensitiveCompare("com.googlecode.iterm2") == .orderedSame,
-           let resolved = TerminalFocuser.resolveITermSession(for: alert) {
+           let resolved = TerminalFocuser.resolveITermSession(for: prepared) {
             effectiveAlert.itermSessionID = resolved
         }
 
         // `focus` returns false when it could only activate the app (or failed).
         // In that case we must not paste — the cursor could be in the wrong tab.
-        guard TerminalFocuser.focus(effectiveAlert, fallbackBundleID: fallbackBundleID) else {
+        guard TerminalFocuser.focus(effectiveAlert, fallbackBundleID: fallbackBundleID, resolveOpenCode: false) else {
             sending = false
             Log.write("reply: couldn't focus the exact tab for \(alert.source) [\(target)]; reply not sent")
             NSSound.beep()
-            presentFocusFailureAlert(alert: alert, target: target)
+            presentFocusFailureAlert(alert: prepared, target: target)
             return false
         }
 
@@ -257,7 +262,7 @@ final class ReplySender {
             if attempt < 2 {
                 // Selection can lag a beat behind activation; refocus once or
                 // twice before giving up.
-                TerminalFocuser.focus(alert, fallbackBundleID: target)
+                TerminalFocuser.focus(alert, fallbackBundleID: target, resolveOpenCode: false)
                 waitForTarget(target, alert: alert, text: text,
                               attempt: attempt + 1, generations: generations)
             } else {
