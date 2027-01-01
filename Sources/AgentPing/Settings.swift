@@ -92,10 +92,46 @@ final class Settings {
         set { defaults.set(newValue, forKey: "onlyWhenUnfocused"); onChange?() }
     }
 
-    /// Whether the global ⌃⌥A shortcut is registered.
+    /// Whether the global jump-to-alert shortcut is registered.
     var hotKeyEnabled: Bool {
         get { defaults.object(forKey: "hotKeyEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "hotKeyEnabled"); onChange?() }
+    }
+
+    /// User-rebindable global shortcut (defaults to ⌃⌥A).
+    var hotKeyShortcut: HotKeyShortcut {
+        get {
+            if let raw = defaults.string(forKey: "hotKeyShortcut"),
+               let shortcut = HotKeyShortcut(storage: raw) {
+                return shortcut
+            }
+            return .default
+        }
+        set { defaults.set(newValue.storage, forKey: "hotKeyShortcut"); onChange?() }
+    }
+
+    /// Per-agent snoozes keyed by `AlertSnoozeKey.make(...)`, so "Snooze 1h"
+    /// on one banner doesn't silence unrelated agents.
+    var snoozedSessions: [String: Date] {
+        get { defaults.dictionary(forKey: "snoozedSessions") as? [String: Date] ?? [:] }
+        set { defaults.set(newValue, forKey: "snoozedSessions"); onChange?() }
+    }
+
+    func isSnoozed(key: String, at date: Date = Date()) -> Bool {
+        guard let until = snoozedSessions[key] else { return false }
+        return date < until
+    }
+
+    func snooze(key: String, until: Date) {
+        let active = snoozedSessions.filter { $0.value > Date() }
+        var updated = active
+        updated[key] = until
+        snoozedSessions = updated
+    }
+
+    func pruneExpiredSnoozes() {
+        let active = snoozedSessions.filter { $0.value > Date() }
+        if active.count != snoozedSessions.count { snoozedSessions = active }
     }
 
     /// Whether the floating banner shows the inline reply field and allows

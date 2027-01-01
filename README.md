@@ -73,8 +73,10 @@ that tell it when something needs your attention.
   uses `zed --focus-terminal` automatically when the installed Zed CLI
   supports it; until then Zed gets window-level focus and replies stay disabled
   there. Alacritty is best-effort per window.
-- **Global hotkey** — press **⌃⌥A** from any app to jump straight to the newest
-  waiting agent (can be disabled in Settings).
+- **Global hotkey** — press **⌃⌥A** (default) from any app to jump straight to
+  the newest waiting agent. Rebind it in Settings by clicking the shortcut and
+  pressing a new key combination; a collision is reported instead of failing
+  silently.
 - **Smart details**: a glassy card with a glowing source badge, colored kind pill,
   folder chip, gradient countdown bar that pauses on hover (with a **Paused**
   chip), grouped "+N more" alerts, explicit **Open** / **Dismiss** /
@@ -86,9 +88,12 @@ that tell it when something needs your attention.
   the reply and press Return. Can be turned off under **Reply from Banner** or
   in Settings.
 - **Native notification actions** — **Reply**, **Open**, **Dismiss** and
-  **Snooze 1h** right on Notification Center alerts. Question and idle alerts
-  accept a text reply from Notification Center without opening the banner,
-  using the same routing as banner replies.
+  **Snooze agent 1h** right on Notification Center alerts. Question and idle
+  alerts accept a text reply from Notification Center without opening the
+  banner, using the same routing as banner replies.
+- **Per-agent snooze** — **Snooze 1h** on a banner or notification silences only
+  that agent/session for an hour. The menu bar's **Snooze all 1 hour** still
+  silences everything globally.
 - **One-click hook setup** — the Setup window detects Claude Code, Copilot CLI
   and OpenCode, shows whether each CLI and its hooks are installed, and can
   install, reinstall or uninstall them (or **Install All**) without
@@ -96,9 +101,10 @@ that tell it when something needs your attention.
   into detected VS Code-family editors for exact integrated-terminal tabs.
 - **Shortcuts & Spotlight actions** — App Intents for **Test Alert**, **Jump to
   Latest Alert**, **Toggle Do Not Disturb** and **Mute CLI**.
-- **Native Settings window** — grouped preferences with a live sound preview,
-  minute-precision quiet hours, snooze, reply toggle, live idle-icon preview,
-  and the global hotkey toggle.
+- **Native Settings window** — grouped preferences with live **Notification**
+  and **Accessibility** permission status (with Grant / Settings buttons), a
+  live sound preview, minute-precision quiet hours, snooze, reply toggle, live
+  idle-icon preview, and a rebindable global hotkey.
 
 ---
 
@@ -257,9 +263,9 @@ cp adapters/opencode/agentping/index.ts ~/.config/opencode/plugins/agentping/
 Click the menu bar icon to:
 
 - See pending alerts (click one to focus its terminal)
-- **Settings…** — a native window with every preference, grouped: notifications,
-  sound preview, floating banner, do not disturb, idle icon preview, global
-  hotkey, mute, updates
+- **Settings…** — a native window with every preference, grouped: live permission
+  status, notifications, sound preview, floating banner, do not disturb, idle
+  icon preview, rebindable global hotkey, mute, updates
 - **History** — the last 20 alerts (persisted in `~/.agentping/history.json`, 0600); click one to jump back to its terminal, or **Clear History**
 - **Clear All**
 - **Test Alert** (cycles Claude → Copilot → OpenCode)
@@ -267,7 +273,7 @@ Click the menu bar icon to:
 - **Alert Sound** (Distinct per kind / Same for all)
 - **Only Alert When Terminal Isn't Focused**
 - **Notification Style** (Floating banner / Notification Center / Both)
-- **Do Not Disturb** (minute-precision quiet hours) · **Snooze 1 hour** (both also in Settings)
+- **Do Not Disturb** (minute-precision quiet hours) · **Snooze all 1 hour** (both also in Settings)
 - **Mute** (per CLI: Claude / Copilot / OpenCode)
 - **Launch at Login**
 - **Banner Duration** (5 / 10 / 20 s)
@@ -483,8 +489,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.7.0
-git push origin v1.7.0
+git tag v1.8.0
+git push origin v1.8.0
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a
