@@ -294,8 +294,8 @@ struct BannerView: View {
                 )
             }
             .buttonStyle(BannerButtonStyle())
-            .help("Silence alerts for 1 hour and clear this alert")
-            .accessibilityLabel("Snooze all alerts for 1 hour")
+            .help("Snooze this agent for 1 hour without silencing other agents")
+            .accessibilityLabel("Snooze this agent for 1 hour")
 
             Button(action: onDismiss) {
                 Text("Dismiss")

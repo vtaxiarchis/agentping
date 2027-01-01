@@ -25,7 +25,7 @@ final class AlertCenter {
             case .dismiss:
                 self.remove(alert.id)
             case .snooze:
-                self.snooze(alert.id)
+                self.snoozeAlert(alert)
             }
         }
         banner.replyHandler = { [weak self] alert, text in
@@ -51,6 +51,10 @@ final class AlertCenter {
         // (ps/lsof) so bundleID, tab focus, suppression and history all use it.
         let payload = TerminalFocuser.resolvingOpenCodePayload(rawPayload)
 
+        let alertKey = AlertSnoozeKey.make(source: payload.source,
+                                           sessionID: payload.sessionID,
+                                           kind: payload.kind,
+                                           cwd: payload.cwd)
         let bundleID = TerminalFocuser.inferBundleID(termProgram: payload.termProgram,
                                                       explicit: payload.bundleID)
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
@@ -77,10 +81,14 @@ final class AlertCenter {
                 zellijSession: payload.zellijSession) ?? true)
             : false
 
-        let quiet = settings.isSourceMuted(payload.source) || settings.isSilenced()
-        let silent = !force
-            && (quiet
-                || (settings.onlyWhenUnfocused && tabIsFocused && payload.kind.isActionable))
+        let quiet = settings.isSourceMuted(payload.source)
+            || settings.isSilenced()
+            || settings.isSnoozed(key: alertKey)
+        let suppressedByFocus = !force
+            && settings.onlyWhenUnfocused
+            && tabIsFocused
+            && payload.kind.isActionable
+        let silent = !force && (quiet || suppressedByFocus)
 
         let title = payload.title.isEmpty ? payload.kind.title : payload.title
         var message = payload.message.isEmpty ? title : payload.message
@@ -134,9 +142,18 @@ final class AlertCenter {
             alerts.remove(at: index)
         }
 
+        HistoryStore.shared.record(alert)
+
+        // The user is already looking at the exact tab that raised this prompt,
+        // so don't leave a lingering pending alert in the menu for it.
+        if suppressedByFocus {
+            Log.write("suppressed (focused tab): \(alert.kind.rawValue) from \(alert.source)")
+            onChange?()
+            return
+        }
+
         alerts.insert(alert, at: 0)
         if alerts.count > 20 { alerts = Array(alerts.prefix(20)) }
-        HistoryStore.shared.record(alert)
 
         if silent {
             Log.write("stored silently: \(alert.kind.rawValue) from \(alert.source)")
@@ -253,12 +270,16 @@ final class AlertCenter {
         remove(alert.id)
     }
 
-    /// Silences alerts for `interval` and clears the alert whose notification
-    /// action was used. Mirrors the menu's one-hour snooze.
-    func snooze(_ id: UUID, for interval: TimeInterval = 3600) {
-        settings.snoozeUntil = Date().addingTimeInterval(interval)
-        remove(id)
-        Log.write("snoozed for \(Int(interval / 60))m")
+    /// Silences this agent/session for `interval` and clears its pending
+    /// alerts, without affecting other agents. Distinct from the menu bar's
+    /// global "Snooze all 1 hour".
+    func snoozeAlert(_ alert: PendingAlert, for interval: TimeInterval = 3600) {
+        let snoozeKey = key(for: alert)
+        settings.snooze(key: snoozeKey, until: Date().addingTimeInterval(interval))
+        let before = alerts.count
+        alerts.removeAll { key(for: $0) == snoozeKey }
+        if alerts.count != before { onChange?() }
+        Log.write("snoozed \(alert.source) for \(Int(interval / 60))m")
     }
 
     func remove(_ id: UUID) {
@@ -302,13 +323,14 @@ final class AlertCenter {
     // MARK: - Internals
 
     private func key(for alert: PendingAlert) -> String {
-        if let session = alert.sessionID, !session.isEmpty {
-            return "\(alert.source.lowercased())|session|\(session)"
-        }
-        return "\(alert.source.lowercased())|\(alert.kind.rawValue)|\(alert.cwd ?? "")"
+        AlertSnoozeKey.make(source: alert.source,
+                            sessionID: alert.sessionID,
+                            kind: alert.kind,
+                            cwd: alert.cwd)
     }
 
     private func expire() {
+        settings.pruneExpiredSnoozes()
         let now = Date()
         let before = alerts.count
         alerts.removeAll { alert in

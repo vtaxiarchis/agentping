@@ -29,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         HotKeyManager.shared.onHotKey = { [weak self] in
             self?.jumpToLatestWaiting()
         }
+        HotKeyManager.shared.onRegistrationChange = { failed in
+            NotificationCenter.default.post(name: .agentpingHotKeyStatusChanged,
+                                            object: nil, userInfo: ["failed": failed])
+        }
 
         EventServer.shared.onPayload = { payload, isTest in
             AlertCenter.shared.ingest(payload, force: isTest)
@@ -92,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let dismiss = UNNotificationAction(identifier: NotificationActionID.dismiss,
                                            title: "Dismiss", options: [])
         let snooze = UNNotificationAction(identifier: NotificationActionID.snooze,
-                                          title: "Snooze 1h", options: [])
+                                          title: "Snooze agent 1h", options: [])
         let reply = UNTextInputNotificationAction(
             identifier: NotificationActionID.reply,
             title: "Reply",
@@ -134,8 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             AlertCenter.shared.reply(to: alert, text: replyText)
             return
         case NotificationActionID.snooze:
-            if let alertID {
-                AlertCenter.shared.snooze(alertID)
+            if alertID != nil {
+                AlertCenter.shared.snoozeAlert(liveAlert(id: alertID, info: info))
             } else {
                 Settings.shared.snoozeUntil = Date().addingTimeInterval(3600)
             }
@@ -599,7 +603,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let idString = sender.representedObject as? String,
               let id = UUID(uuidString: idString),
               let entry = HistoryStore.shared.entries.first(where: { $0.id == id }) else { return }
-        TerminalFocuser.focus(entry.pendingAlert(), fallbackBundleID: AlertCenter.shared.lastTerminalBundleID)
+        TerminalFocuser.focus(entry.pendingAlert(),
+                              fallbackBundleID: AlertCenter.shared.lastTerminalBundleID,
+                              resolveOpenCode: true)
     }
 
     @objc private func clearHistory() {
@@ -683,7 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             formatter.dateFormat = "HH:mm"
             return "Snoozed until \(formatter.string(from: until))"
         }
-        return "Snooze 1 hour"
+        return "Snooze all 1 hour"
     }
 
     @objc private func setBannerDuration(_ sender: NSMenuItem) {

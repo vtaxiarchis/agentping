@@ -23,6 +23,16 @@ final class SettingsModel: ObservableObject {
     @Published var notificationStyle: NotificationStyle { didSet { Settings.shared.notificationStyle = notificationStyle } }
     @Published var idleIcon: IdleIcon { didSet { Settings.shared.idleIcon = idleIcon } }
     @Published var hotKeyEnabled: Bool { didSet { Settings.shared.hotKeyEnabled = hotKeyEnabled } }
+    @Published var hotKeyShortcut: HotKeyShortcut {
+        didSet {
+            Settings.shared.hotKeyShortcut = hotKeyShortcut
+            if !isInitializing && !isResetting && hotKeyEnabled {
+                HotKeyManager.shared.setEnabled(true, shortcut: hotKeyShortcut)
+            }
+        }
+    }
+    @Published private(set) var isRecordingHotKey = false
+    @Published var hotKeyRegistrationFailed: Bool = HotKeyManager.shared.registrationFailed
     @Published var dndEnabled: Bool { didSet { Settings.shared.dndEnabled = dndEnabled } }
     @Published var dndStartMinutes: Int { didSet { Settings.shared.dndStartMinutes = dndStartMinutes } }
     @Published var dndEndMinutes: Int { didSet { Settings.shared.dndEndMinutes = dndEndMinutes } }
@@ -34,6 +44,9 @@ final class SettingsModel: ObservableObject {
     @Published var launchAtLogin: Bool { didSet { setLaunchAtLogin(launchAtLogin) } }
 
     private var isResetting = false
+    private var isInitializing = true
+    private var keyMonitor: Any?
+    private var globalKeyMonitor: Any?
 
     init() {
         let s = Settings.shared
@@ -46,6 +59,7 @@ final class SettingsModel: ObservableObject {
         notificationStyle = s.notificationStyle
         idleIcon = s.idleIcon
         hotKeyEnabled = s.hotKeyEnabled
+        hotKeyShortcut = s.hotKeyShortcut
         dndEnabled = s.dndEnabled
         dndStartMinutes = s.dndStartMinutes
         dndEndMinutes = s.dndEndMinutes
@@ -55,11 +69,17 @@ final class SettingsModel: ObservableObject {
         muteCopilot = s.mutedSources.contains("copilot")
         muteOpenCode = s.mutedSources.contains("opencode")
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        isInitializing = false
     }
 
     func reset() {
         isResetting = true
-        defer { isResetting = false }
+        defer {
+            isResetting = false
+            HotKeyManager.shared.setEnabled(Settings.shared.hotKeyEnabled,
+                                            shortcut: Settings.shared.hotKeyShortcut)
+        }
+        stopRecording()
         soundEnabled = true
         soundMode = .distinct
         onlyWhenUnfocused = true
@@ -69,10 +89,12 @@ final class SettingsModel: ObservableObject {
         notificationStyle = .system
         idleIcon = .agentping
         hotKeyEnabled = true
+        hotKeyShortcut = .default
         dndEnabled = false
         dndStartMinutes = 22 * 60
         dndEndMinutes = 7 * 60
         snoozeUntil = nil
+        Settings.shared.snoozedSessions = [:]
         autoUpdate = true
         muteClaude = false
         muteCopilot = false
@@ -84,7 +106,64 @@ final class SettingsModel: ObservableObject {
     /// Re-evaluates time-dependent bindings (e.g. a snooze expiring while the
     /// window stays open).
     func refresh() {
+        hotKeyRegistrationFailed = HotKeyManager.shared.registrationFailed
         objectWillChange.send()
+    }
+
+    // MARK: - Hotkey recording
+
+    /// Captures the next non-modifier keystroke while the Settings window is
+    /// active. Escape or typing outside the window cancels recording.
+    func startRecordingHotKey() {
+        if isRecordingHotKey { stopRecording(); return }
+        isRecordingHotKey = true
+        HotKeyManager.shared.setEnabled(false)
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 { // Escape
+                self.stopRecording()
+                return nil
+            }
+            let mods = Self.carbonModifiers(from: event.modifierFlags)
+            if let shortcut = HotKeyShortcut(keyCode: UInt32(event.keyCode), modifiers: mods) {
+                self.hotKeyShortcut = shortcut
+                self.stopRecording()
+            }
+            return nil
+        }
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] _ in
+            self?.stopRecording()
+        }
+    }
+
+    func stopRecording() {
+        isRecordingHotKey = false
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
+        }
+        if !isInitializing && hotKeyEnabled {
+            HotKeyManager.shared.setEnabled(true, shortcut: Settings.shared.hotKeyShortcut)
+        }
+    }
+
+    private static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
+        var mods: UInt32 = 0
+        if flags.contains(.control) { mods |= HotKeyModifier.control.rawValue }
+        if flags.contains(.option) { mods |= HotKeyModifier.option.rawValue }
+        if flags.contains(.shift) { mods |= HotKeyModifier.shift.rawValue }
+        if flags.contains(.command) { mods |= HotKeyModifier.command.rawValue }
+        return mods
+    }
+
+    deinit {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
     }
 
     private func setMuted(_ slug: String, _ muted: Bool) {
@@ -106,6 +185,7 @@ final class SettingsModel: ObservableObject {
 /// A native-looking settings window exposing every preference.
 struct SettingsView: View {
     @ObservedObject private var model = SettingsModel()
+    @ObservedObject private var permissions = PermissionMonitor()
     private let onCheckForUpdates: () -> Void
 
     init(onCheckForUpdates: @escaping () -> Void = {}) {
@@ -119,6 +199,40 @@ struct SettingsView: View {
             Divider()
 
             Form {
+                Section {
+                    LabeledContent("Notifications") {
+                        HStack(spacing: 8) {
+                            Text(permissions.notifications.label)
+                                .foregroundColor(permissions.notifications.isGranted ? .secondary : .orange)
+                            if permissions.notifications.isGranted {
+                                Button("Settings") { PermissionMonitor.openNotificationSettings() }
+                            } else {
+                                Button("Grant") { permissions.requestNotifications() }
+                            }
+                        }
+                    }
+                    if let hint = permissions.notifications.hint {
+                        Text(hint).font(.system(size: 11)).foregroundColor(.orange)
+                    }
+
+                    LabeledContent("Accessibility") {
+                        HStack(spacing: 8) {
+                            Text(permissions.accessibility.label)
+                                .foregroundColor(permissions.accessibility == .notGranted ? .orange : .secondary)
+                            if permissions.accessibility == .full {
+                                Button("Settings") { PermissionMonitor.openAccessibilitySettings() }
+                            } else {
+                                Button("Grant") { permissions.requestAccessibility() }
+                            }
+                        }
+                    }
+                    if let hint = permissions.accessibility.hint {
+                        Text(hint).font(.system(size: 11)).foregroundColor(.orange)
+                    }
+                } header: {
+                    Text("Permissions")
+                }
+
                 Section {
                     Picker("Style", selection: $model.notificationStyle) {
                         ForEach(NotificationStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -217,7 +331,26 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Jump to latest alert with ⌃⌥A", isOn: $model.hotKeyEnabled)
+                    Toggle("Jump to latest alert", isOn: $model.hotKeyEnabled)
+                        .disabled(model.isRecordingHotKey)
+
+                    LabeledContent("Shortcut") {
+                        HStack(spacing: 8) {
+                            if model.isRecordingHotKey {
+                                Text("Press keys…").foregroundColor(.accentColor)
+                                Button("Cancel") { model.stopRecording() }
+                            } else {
+                                Button(model.hotKeyShortcut.label) { model.startRecordingHotKey() }
+                                    .help("Click, then press the shortcut you want (Escape cancels)")
+                            }
+                        }
+                    }
+
+                    if model.hotKeyRegistrationFailed {
+                        Text("\(model.hotKeyShortcut.label) couldn't be registered — another app may be using it. Click the shortcut to choose another.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.orange)
+                    }
                 } header: {
                     Text("Global hotkey")
                 }
@@ -243,8 +376,13 @@ struct SettingsView: View {
             footer
         }
         .frame(width: 520, height: 660)
+        .onAppear { permissions.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .agentpingHotKeyStatusChanged)) { _ in
+            model.refresh()
+        }
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             model.refresh()
+            permissions.refresh()
         }
     }
 

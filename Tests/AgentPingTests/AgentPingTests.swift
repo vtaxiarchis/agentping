@@ -799,4 +799,51 @@ final class AgentPingTests: XCTestCase {
         XCTAssertEqual(Contrast.darkened(Contrast.RGB(r: 0, g: 0, b: 0.3), minRatio: 4.5),
                        Contrast.RGB(r: 0, g: 0, b: 0.3))
     }
+
+    // MARK: - Rebindable hotkey
+
+    func testHotKeyShortcutDefaultsAndStorage() {
+        XCTAssertEqual(HotKeyShortcut.default.label, "⌃⌥A")
+        XCTAssertEqual(HotKeyShortcut.default.keyCode, 0)
+        XCTAssertEqual(HotKeyShortcut(storage: HotKeyShortcut.default.storage), .default)
+        XCTAssertNil(HotKeyShortcut(storage: "bogus"))
+        XCTAssertNil(HotKeyShortcut(storage: "999:4608"))
+        XCTAssertNil(HotKeyShortcut(storage: "0:0"))
+    }
+
+    func testHotKeyShortcutLabelGeneration() {
+        let mods = HotKeyModifier.command.rawValue | HotKeyModifier.shift.rawValue
+        XCTAssertEqual(HotKeyShortcut(keyCode: 11, modifiers: mods)?.label, "⇧⌘B")
+        XCTAssertEqual(HotKeyShortcut(keyCode: 49, modifiers: HotKeyModifier.control.rawValue)?.label,
+                       "⌃Space")
+        XCTAssertNil(HotKeyShortcut(keyCode: 255, modifiers: HotKeyModifier.control.rawValue))
+        XCTAssertNil(HotKeyShortcut(keyCode: 0, modifiers: 0))
+    }
+
+    // MARK: - Per-agent snooze keys
+
+    func testAlertSnoozeKeyMatchesSessionAndFallbackKey() {
+        let sessionKey = AlertSnoozeKey.make(source: "OpenCode",
+                                             sessionID: "ses_123",
+                                             kind: .question,
+                                             cwd: "/tmp/a")
+        XCTAssertEqual(sessionKey, "opencode|session|ses_123")
+        XCTAssertEqual(AlertSnoozeKey.make(source: "OpenCode",
+                                           sessionID: "ses_123",
+                                           kind: .idle,
+                                           cwd: "/tmp/b"), sessionKey)
+
+        let fallback = AlertSnoozeKey.make(source: "Claude Code",
+                                           sessionID: nil,
+                                           kind: .permission,
+                                           cwd: "/tmp/project")
+        XCTAssertEqual(fallback, "claude code|permission|/tmp/project")
+        XCTAssertNotEqual(
+            fallback,
+            AlertSnoozeKey.make(source: "Claude Code",
+                                sessionID: nil,
+                                kind: .permission,
+                                cwd: "/tmp/other")
+        )
+    }
 }

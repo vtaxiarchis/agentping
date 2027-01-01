@@ -12,3 +12,8 @@ enum NotificationActionID {
     static let dismiss = "AGENTPING_DISMISS"
     static let snooze = "AGENTPING_SNOOZE"
 }
+
+extension Notification.Name {
+    /// Posted when the global hotkey's registration succeeds or fails.
+    static let agentpingHotKeyStatusChanged = Notification.Name("agentpingHotKeyStatusChanged")
+}
