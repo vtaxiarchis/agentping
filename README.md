@@ -489,8 +489,8 @@ Push a `v*` tag and CI builds, tests, and publishes the release automatically
 (`.github/workflows/release.yml`):
 
 ```bash
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.8.1
+git push origin v1.8.1
 ```
 
 The release ships `AgentPing-macOS-universal.zip` (ad-hoc signed). If you set a
