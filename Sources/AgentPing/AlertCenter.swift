@@ -81,14 +81,13 @@ final class AlertCenter {
                 zellijSession: payload.zellijSession) ?? true)
             : false
 
-        let quiet = settings.isSourceMuted(payload.source)
-            || settings.isSilenced()
-            || settings.isSnoozed(key: alertKey)
+        let snoozed = settings.isSnoozed(key: alertKey)
+        let quiet = settings.isSourceMuted(payload.source) || settings.isSilenced()
         let suppressedByFocus = !force
             && settings.onlyWhenUnfocused
             && tabIsFocused
             && payload.kind.isActionable
-        let silent = !force && (quiet || suppressedByFocus)
+        let silent = !force && (quiet || suppressedByFocus || snoozed)
 
         let title = payload.title.isEmpty ? payload.kind.title : payload.title
         var message = payload.message.isEmpty ? title : payload.message
@@ -144,8 +143,13 @@ final class AlertCenter {
 
         HistoryStore.shared.record(alert)
 
-        // The user is already looking at the exact tab that raised this prompt,
-        // so don't leave a lingering pending alert in the menu for it.
+        // Neither a snoozed agent nor a prompt whose exact tab is already on
+        // screen should leave a lingering pending alert in the menu.
+        if !force && snoozed {
+            Log.write("suppressed (snoozed): \(alert.kind.rawValue) from \(alert.source)")
+            onChange?()
+            return
+        }
         if suppressedByFocus {
             Log.write("suppressed (focused tab): \(alert.kind.rawValue) from \(alert.source)")
             onChange?()
